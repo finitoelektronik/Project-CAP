@@ -1017,7 +1017,7 @@ function saveApplicationBranding(data){const appName=String(data?.app_name||'').
 function saveApplicationLogo(buffer,mimeType){if(!Buffer.isBuffer(buffer)||!buffer.length)throw new Error('Pilih logo terlebih dahulu.');if(buffer.length>2*1024*1024)throw new Error('Ukuran logo maksimal 2 MB.');const mime=String(mimeType||'').split(';')[0].toLowerCase();if(!['image/png','image/jpeg','image/webp'].includes(mime))throw new Error('Logo harus berupa PNG, JPG, atau WEBP.');const record={...brandingRecord(),logo_mime:mime,updated_at:new Date().toISOString()};writeFileSync(BRANDING_LOGO_FILE,buffer);writeBrandingRecord(record);return applicationBranding();}
 function clearApplicationLogo(){const record={...brandingRecord(),logo_mime:'',updated_at:new Date().toISOString()};if(existsSync(BRANDING_LOGO_FILE))rmSync(BRANDING_LOGO_FILE);writeBrandingRecord(record);return applicationBranding();}
 db.exec(`CREATE TABLE IF NOT EXISTS wecom_excel_settings (id INTEGER PRIMARY KEY CHECK(id=1),corp_id TEXT NOT NULL DEFAULT '',corp_secret TEXT NOT NULL DEFAULT '',service_user_id TEXT NOT NULL DEFAULT '',space_id TEXT NOT NULL DEFAULT '',folder_id TEXT NOT NULL DEFAULT '',agent_id TEXT NOT NULL DEFAULT '',updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP) STRICT; INSERT OR IGNORE INTO wecom_excel_settings(id) VALUES(1);`);
-const availableModules = ['returns','returns_analysis','returns_incoming','warehouse','warehouse_dashboard','warehouse_packing','warehouse_servis','warehouse_produksi','finance','finance_petty_cash','finance_company_expenses','finance_office_stock','maturity_reminders','jakarta_receivables','sinosure','wecom_excel','accounting_lite','accounting_dashboard','accounting_accounts','accounting_account_edit','accounting_management','accounting_reports','accounting_stock_history','asset_management','payroll','online_shop','online_shop_scan','online_shop_reporting','server','whatsapp','whatsapp_external'];
+const availableModules = ['returns','returns_analysis','returns_incoming','warehouse','warehouse_dashboard','warehouse_packing','warehouse_servis','warehouse_produksi','finance','finance_petty_cash','finance_company_expenses','finance_office_stock','maturity_reminders','jakarta_receivables','sinosure','wecom_excel','accounting_lite','accounting_dashboard','accounting_accounts','accounting_account_edit','accounting_management','accounting_reports','accounting_stock_history','asset_management','payroll','online_shop','online_shop_scan','online_shop_reporting','server','whatsapp','whatsapp_external','chatbot'];
 const validModuleKey = value => /^[a-z][a-z0-9_]{1,80}$/.test(String(value||''));
 const permissionParent = permission => permission.startsWith('returns_') ? 'returns' : permission.startsWith('warehouse_') ? 'warehouse' : permission.startsWith('finance_') ? 'finance' : permission.startsWith('online_shop_') ? 'online_shop' : permission.startsWith('accounting_') ? 'accounting_lite' : permission;
 const applicationModuleCatalog = [
@@ -1032,7 +1032,8 @@ const applicationModuleCatalog = [
   ['sinosure','Sinosure','Kontrak, pengiriman, dan dokumen Sinosure.'],
   ['wecom_excel','WeCom WeDrive Excel','Koneksi dan pengelolaan workbook WeDrive.'],
   ['whatsapp','Notifikasi WhatsApp','Kontak dan pengiriman notifikasi operasional.'],
-  ['server','ERP CAP','Akses ERP menggunakan akun CAP.']
+  ['server','ERP CAP','Akses ERP menggunakan akun CAP.'],
+  ['chatbot','Chatbot WhatsApp','Balas chat WhatsApp otomatis dari pengetahuan yang diimpor.']
 ];
 db.exec(`CREATE TABLE IF NOT EXISTS application_module_settings (
   module_key TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1)), updated_by TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -3173,6 +3174,10 @@ ensureAccountingReportMappings();
 // Modul yang gagal dimuat dilewati tanpa menghentikan inti maupun modul lain.
 const moduleRuntime=createModuleRuntime();
 await loadModules(moduleRuntime,{root:ROOT,context:{db,ROOT,DATA,json,readJson,readBuffer,canAccess,isModuleEnabled,runPython}});
+// WhatsApp: fungsi kirim teks/gambar bebas (kanal 'inbox', tercatat di whatsapp_message_log) dipakai Kotak Masuk
+// dan layanan whatsapp.kirim_balasan. Diserahkan sekali ke modul WhatsApp agar dapat mengirim di luar permintaan HTTP.
+const whatsappInboxSend=async(phone,{message,image})=>{const setting=whatsappApiSetting(),file=whatsappImageInput(image);manualWhatsappPayload(message,file?'cek':null);return postWhatsappMessage(setting,phone,manualWhatsappPayload(message,file?await uploadWhatsappImage(setting,file):null),'inbox');};
+moduleRuntime.services.get('whatsapp.atur_pengirim')?.handler(whatsappInboxSend);
 createServer(async(req,res)=>{ const url=new URL(req.url,`http://${req.headers.host}`); try {
   if(req.method==='GET'&&url.pathname.startsWith('/modules/')&&serveModuleAsset(moduleRuntime,{pathname:url.pathname,res,mime}))return;
   // Berkas antarmuka wajib selalu baru. Perhitungan gaji tidak boleh memakai
@@ -3189,6 +3194,8 @@ createServer(async(req,res)=>{ const url=new URL(req.url,`http://${req.headers.h
   if(url.pathname==='/api/auth/login'&&req.method==='POST') { const data=await readJson(req),user=db.prepare('SELECT * FROM app_users WHERE lower(username)=lower(?)').get(String(data.username||'').trim()); if(!user||!passwordMatches(data.password,user.password_hash))return json(res,401,{error:'Nama pengguna atau kata sandi salah.'}); const token=randomUUID();sessions.set(token,{userId:user.id,expires:Date.now()+12*60*60*1000});return json(res,200,{token,user:userPublic(user)}); }
   if(url.pathname==='/api/auth/me'&&req.method==='GET') { const user=sessionUser(req,url); return user?json(res,200,{user}):json(res,401,{error:'Silakan masuk terlebih dahulu.'}); }
   if(url.pathname==='/api/auth/logout'&&req.method==='POST') { sessions.delete(String(req.headers['x-cap-token']||''));return json(res,200,{ok:true}); }
+  // Webhook WhatsApp Business dipanggil server Meta tanpa sesi CAP (modul whatsapp).
+  if(url.pathname==='/api/whatsapp/webhook'){const hook=moduleRuntime.services.get('whatsapp.webhook')?.handler;if(!hook)return json(res,503,{error:'Modul kotak masuk WhatsApp belum dimuat.'});return hook({req,res,url});}
   const user=sessionUser(req,url);
   if(url.pathname.startsWith('/api/')&&!user)return json(res,401,{error:'Silakan masuk terlebih dahulu.'});
   if(url.pathname==='/api/core/modules'&&req.method==='GET'){if(user.role!=='master')return json(res,403,{error:'Hanya akun master yang dapat melihat status modul.'});return json(res,200,moduleRuntimeStatus(moduleRuntime));}
@@ -3217,7 +3224,7 @@ createServer(async(req,res)=>{ const url=new URL(req.url,`http://${req.headers.h
   let module=requiredModule(url.pathname);
   if(url.pathname.startsWith('/api/online-shop/scans'))module='online_shop_scan';
   // Kuota WhatsApp dapat dilihat dari submenu Internal maupun External.
-  if(url.pathname==='/api/whatsapp/quota')module=canAccess(user,'whatsapp')?'whatsapp':'whatsapp_external';
+  if(url.pathname==='/api/whatsapp/quota'||url.pathname.startsWith('/api/whatsapp/inbox'))module=canAccess(user,'whatsapp')?'whatsapp':'whatsapp_external';
   if(url.pathname==='/api/warehouse'||url.pathname==='/api/warehouse/upload'){
     module=({Packing:'warehouse_packing',Servis:'warehouse_servis',Produksi:'warehouse_produksi'})[url.searchParams.get('section')]||'warehouse_dashboard';
   }
@@ -3361,6 +3368,7 @@ createServer(async(req,res)=>{ const url=new URL(req.url,`http://${req.headers.h
   if(url.pathname==='/api/whatsapp-external/send'&&req.method==='POST')return json(res,200,await sendWhatsappExternal(await readJson(req),user));
   if(url.pathname==='/api/whatsapp-external/manual'&&req.method==='POST')return json(res,200,await sendWhatsappExternalManual(await readJson(req,8_000_000),user));
   if(url.pathname==='/api/whatsapp/quota'&&req.method==='GET')return json(res,200,await whatsappQuota());
+  if(url.pathname==='/api/whatsapp/inbox'||url.pathname.startsWith('/api/whatsapp/inbox/')){const inbox=moduleRuntime.services.get('whatsapp.inbox')?.handler;if(!inbox)return json(res,503,{error:'Modul kotak masuk WhatsApp belum dimuat.'});return inbox({req,res,url,user,send:whatsappInboxSend});}
   if(url.pathname==='/api/whatsapp'&&req.method==='GET')return json(res,200,whatsappData());
   if(url.pathname==='/api/whatsapp/settings'&&req.method==='POST'){if(user.role!=='master')return json(res,403,{error:'Hanya akun master yang dapat mengubah pengaturan WhatsApp.'});return json(res,200,saveWhatsappSettings(await readJson(req)));}
   if(url.pathname==='/api/whatsapp/contacts'&&req.method==='POST'){if(user.role!=='master')return json(res,403,{error:'Hanya akun master yang dapat mengubah kontak WhatsApp.'});return json(res,201,saveWhatsappContact(await readJson(req)));}

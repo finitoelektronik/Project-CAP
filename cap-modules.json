@@ -23,6 +23,7 @@
     { "id": "sinosure", "label": "Sinosure", "files": ["modules/sinosure/*", "public/modules/sinosure/*", "public/sinosure*", "scripts/*sinosure*", "docs/intent/wecom-wedrive-excel.md"] },
     { "id": "wecom_excel", "label": "WeCom WeDrive Excel", "files": ["modules/wecom_excel/*", "public/modules/wecom_excel/*"] },
     { "id": "whatsapp", "label": "WhatsApp Business (layanan pesan & log bersama)", "files": ["modules/whatsapp/*", "public/modules/whatsapp/*", "public/whatsapp-*", "scripts/*whatsapp*"] },
-    { "id": "server", "label": "ERP CAP", "files": ["modules/server/*", "public/modules/server/*"] }
+    { "id": "server", "label": "ERP CAP", "files": ["modules/server/*", "public/modules/server/*"] },
+    { "id": "chatbot", "label": "Chatbot WhatsApp (balas otomatis dari pengetahuan)", "files": ["modules/chatbot/*", "public/modules/chatbot/*", "scripts/*chatbot*"] }
   ]
 }

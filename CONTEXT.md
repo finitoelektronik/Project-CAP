@@ -48,6 +48,7 @@ _Avoid_: modul yang menambah, mengubah, atau menghapus data modul lain secara la
 
 **WhatsApp sebagai Layanan Bersama**:
 WhatsApp Business menyimpan semua log pesan dari modul mana pun yang memiliki fungsi pengingat. Modul lain meminta WhatsApp mengirim pesan melalui layanan WhatsApp; log tetap milik WhatsApp.
+Layanan untuk modul lain (`ctx.services.use('whatsapp.<nama>')`): `daftar_template`, `jumlah_belum_dibaca`, `langganan_pesan_masuk(handler) → unsubscribe` (handler asinkron untuk setiap chat masuk baru: `{ phone, profile_name, type, body, wa_message_id, sent_at }`), dan `kirim_balasan({ phone, message, sent_by }) → { ok, error }` (teks bebas maks 4096 karakter, hanya dalam jendela 24 jam; tercatat di Kotak Masuk dan kuota). Fungsi kirim diserahkan inti ke modul lewat `whatsapp.atur_pengirim` sekali setelah modul dimuat.
 _Avoid_: modul yang menulis tabel WhatsApp secara langsung atau menyimpan log pesan di tabelnya sendiri.
 
 **Pembayaran Gaji dan Kas Kecil**:
@@ -89,6 +90,10 @@ _Avoid_: mengirim ulang slot yang sama setelah restart, mengirim pesan kosong, m
 **Sisa Kuota WhatsApp**:
 Perkiraan sisa limit harian Meta = limit tier nomor bisnis (mis. TIER_250 = 250 penerima unik per 24 jam bergulir, dibaca dari Meta) dikurangi jumlah penerima unik yang berhasil dikirimi dari CAP dalam 24 jam terakhir (tabel whatsapp_message_log). Pesan yang dikirim di luar CAP tidak terhitung.
 _Avoid_: menyebut angka ini sebagai saldo/tagihan Meta, atau sebagai hitungan pasti dari Meta.
+
+**Kotak Masuk WhatsApp**:
+Tab ketiga WhatsApp (hak `whatsapp` atau `whatsapp_external`) yang menampilkan chat **masuk** ke nomor bisnis, dikelompokkan per nomor pengirim, dengan nama dari kontak Internal/Prospek bila ada dan penanda jendela 24 jam. Meta mengirim pesan ke webhook publik `/api/whatsapp/webhook` (verify token + App Secret opsional, diatur akun master di tab itu); hanya pesan untuk Phone Number ID yang terdaftar yang disimpan (tabel `whatsapp_inbox_messages`, milik `modules/whatsapp/`). Media diambil dari Meta saat dibuka (tersedia ±30 hari). Pengguna dapat membalas teks/gambar langsung dari percakapan selama jendela 24 jam sejak chat masuk terakhir; balasan disimpan sebagai `direction='out'` (beserta pengirim dan galat bila ditolak Meta) dan dikirim lewat fungsi kirim WhatsApp bersama sehingga ikut terhitung di kuota (channel `inbox`).
+_Avoid_: menyebutnya riwayat percakapan lengkap — pesan yang dikirim dari Pesan Internal/External/Piutang tidak tampil di sini; membalas di luar jendela 24 jam (pakai template).
 
 ## Language
 

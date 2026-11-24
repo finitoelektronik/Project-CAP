@@ -1,0 +1,76 @@
+/* WhatsApp Business — tab Kotak Masuk */
+#whatsappInboxTab>section{margin-bottom:16px}
+.wa-inbox-setup details>summary{display:flex;flex-wrap:wrap;gap:2px 14px;align-items:baseline;cursor:pointer;list-style:none}
+.wa-inbox-setup details>summary::-webkit-details-marker{display:none}
+.wa-inbox-setup details>summary>span:first-child::before{content:'▸ '}
+.wa-inbox-setup details[open]>summary>span:first-child::before{content:'▾ '}
+.wa-inbox-setup summary .dialog-note{margin:0;font-size:12px}
+.wa-inbox-steps{margin:12px 0;padding-left:20px;display:grid;gap:8px;font-size:13px;line-height:1.5}
+.wa-inbox-steps code,.wa-inbox-setup code{background:var(--paper);border:1px solid var(--line);border-radius:6px;padding:1px 6px;font-size:12px;word-break:break-all}
+.wa-inbox-steps .button,.wa-inbox-thread-head .button{padding:2px 8px;font-size:12px}
+.wa-inbox-check{display:flex!important;align-items:center;gap:6px}.wa-inbox-check input{width:auto;margin:0}
+
+.wa-inbox{display:grid;grid-template-columns:minmax(260px,340px) minmax(0,1fr);padding:0!important;overflow:hidden;height:min(72vh,720px);min-height:420px}
+/* min-width:0 di setiap tingkat agar cuplikan panjang terpotong "…" dan tidak memunculkan scroll horizontal. */
+.wa-inbox-list{display:flex;flex-direction:column;border-right:1px solid var(--line);min-height:0;min-width:0}
+.wa-inbox-list-head{display:flex;align-items:center;justify-content:space-between;padding:14px 14px 6px}
+.wa-inbox-list-head h2{margin:0;font-size:18px}
+.wa-inbox-list>input[type=search]{margin:4px 14px 10px;width:auto}
+.wa-inbox-conversations{flex:1;overflow-y:auto;overflow-x:hidden;min-height:0}
+.wa-inbox-item{display:flex;gap:10px;width:100%;min-width:0;max-width:100%;text-align:left;border:0;border-top:1px solid var(--line);background:transparent;padding:10px 14px;font:inherit;cursor:pointer;color:inherit}
+.wa-inbox-item:hover{background:var(--paper)}
+.wa-inbox-item.active{background:#eaf2ff}
+.wa-inbox-avatar{flex:0 0 38px;height:38px;border-radius:50%;background:#dfe7f3;color:#3b4a63;display:grid;place-items:center;font-weight:700}
+.wa-inbox-item-main{flex:1;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:2px}
+.wa-inbox-item-top,.wa-inbox-item-bottom{display:flex;justify-content:space-between;gap:8px;align-items:center;min-width:0}
+.wa-inbox-item-top strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;min-width:0}
+.wa-inbox-item-top time{font-size:11px;color:var(--muted);flex:0 0 auto}
+.wa-inbox-item.unread .wa-inbox-item-top time{color:#128c4b;font-weight:700}
+.wa-inbox-snippet{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;color:var(--muted)}
+.wa-inbox-item.unread .wa-inbox-snippet{color:inherit;font-weight:600}
+.wa-inbox-count{flex:0 0 auto;min-width:20px;padding:0 6px;border-radius:999px;background:#25a35a;color:#fff;font-size:11px;line-height:20px;text-align:center;font-weight:700}
+.wa-inbox-tags{display:flex;gap:4px;flex-wrap:wrap}.wa-inbox-tags .tag{font-size:10.5px;padding:1px 7px}
+.wa-tag-open{background:#e7f6ec;color:#116b3a}
+
+.wa-inbox-thread{display:flex;flex-direction:column;min-width:0;min-height:0;background:#f4f1ea}
+.wa-inbox-thread-head{display:flex;align-items:center;justify-content:flex-start;text-align:left;position:static;margin:0;gap:10px;padding:12px 16px;background:#fff;border-bottom:1px solid var(--line)}
+.wa-inbox-thread-head div{display:grid}.wa-inbox-thread-head span{font-size:12px;color:var(--muted)}
+#waInboxBack{display:none}
+.wa-inbox-window{padding:7px 16px;font-size:12px;background:#fff7e6;color:#7a4b00;border-bottom:1px solid #ffe2a8}
+.wa-inbox-window.open{background:#e7f6ec;color:#116b3a;border-bottom-color:#bfe5cc}
+.wa-inbox-messages{flex:1;overflow-y:auto;padding:14px 16px;display:flex;flex-direction:column;gap:6px;min-height:0}
+.wa-inbox-day{text-align:center;margin:8px 0}.wa-inbox-day span{background:#fff;border-radius:8px;padding:3px 10px;font-size:11px;color:var(--muted);box-shadow:0 1px 1px rgba(0,0,0,.06)}
+.wa-inbox-bubble{align-self:flex-start;max-width:min(560px,82%);background:#fff;border-radius:0 10px 10px 10px;padding:7px 10px 4px;box-shadow:0 1px 1px rgba(0,0,0,.08);font-size:14px;line-height:1.45;overflow-wrap:anywhere}
+.wa-inbox-bubble p{margin:0 0 2px}
+.wa-inbox-bubble time{display:block;text-align:right;font-size:10.5px;color:var(--muted)}
+.wa-inbox-bubble img{display:block;max-width:100%;max-height:320px;border-radius:6px;margin-bottom:4px}
+.wa-inbox-bubble img.sticker{max-width:140px;background:transparent}
+.wa-inbox-bubble video{max-width:100%;max-height:320px;border-radius:6px}
+.wa-inbox-bubble audio{max-width:260px}
+.wa-inbox-media{margin-bottom:4px}.wa-inbox-media .button{font-size:12.5px;padding:5px 10px}
+.wa-inbox-reaction{font-size:26px;line-height:1.2}
+.wa-inbox-view{flex:1;display:flex;flex-direction:column;min-height:0}
+.wa-inbox-bubble.out{align-self:flex-end;background:#d9fdd3;border-radius:10px 0 10px 10px}
+.wa-inbox-bubble.failed{background:#fdecec;border:1px solid #f5c2c0}
+.wa-inbox-error{display:block;color:#b42318;font-size:11.5px}
+.wa-inbox-sent-media{font-weight:600;font-size:13px}
+.wa-inbox-composer{background:#fff;border-top:1px solid var(--line);padding:8px 12px}
+.wa-inbox-composer .dialog-note{margin:4px 0 0;font-size:11.5px}.wa-inbox-composer .dialog-note:empty{display:none}
+.wa-inbox-compose-row{display:flex;gap:8px;align-items:flex-end}
+.wa-inbox-compose-row textarea{flex:1;resize:none;min-height:38px;max-height:140px;margin:0;line-height:1.4}
+.wa-inbox-compose-row .button{flex:0 0 auto;margin:0}
+.wa-inbox-attach-button{cursor:pointer;font-size:18px;padding:6px 10px}
+.wa-inbox-composer :disabled{opacity:.55;cursor:not-allowed}
+.wa-inbox-attach{display:flex;align-items:center;gap:8px;margin-bottom:6px;font-size:12px}.wa-inbox-attach[hidden]{display:none}
+.wa-inbox-attach img{width:48px;height:48px;object-fit:cover;border-radius:6px;border:1px solid var(--line)}
+.wa-inbox-foot{margin:0;padding:6px 16px;font-size:11.5px;background:#fff;border-top:1px solid var(--line)}
+.wa-inbox-empty{margin:auto;padding:24px;text-align:center;color:var(--muted);font-size:13px}
+
+@media(max-width:760px){
+  .wa-inbox{grid-template-columns:1fr;height:calc(100vh - 210px)}
+  .wa-inbox.has-thread .wa-inbox-list{display:none}
+  .wa-inbox:not(.has-thread) .wa-inbox-thread{display:none}
+  .wa-inbox-list{border-right:0}
+  #waInboxBack{display:inline-flex}
+  .wa-inbox-bubble{max-width:92%}
+}
