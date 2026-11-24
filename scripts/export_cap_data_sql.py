@@ -5,6 +5,7 @@ from pathlib import Path
 
 EXCLUDED_TABLES = {
     "app_users",              # akun dan kata sandi dikelola pada server tujuan
+    "app_sessions",           # token sesi login bersifat lokal dan rahasia
     "module_installations",   # riwayat pemasangan bersifat lokal untuk setiap server
     "module_migrations",      # jangan menandai migrasi lain sebagai telah terpasang
     "whatsapp_settings",      # dapat memuat access token Meta

@@ -8,7 +8,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "1.0.19"
+VERSION = "1.0.20"
 PACKAGE_DIR = ROOT / "release" / f"package-cap-core-{VERSION}"
 OUTPUT = ROOT / "release" / f"CAP-Core-Update-{VERSION}.zip"
 FILES = (
@@ -18,9 +18,14 @@ FILES = (
     (ROOT / "public" / "app.js", "payload/public/app.js", "public/app.js"),
     (ROOT / "CONTEXT.md", "payload/CONTEXT.md", "CONTEXT.md"),
 )
-TITLE = "Kerangka modul inti & pemisahan Gaji-Kas Kecil"
+TITLE = "Sesi login tahan restart, kerangka modul inti & pemisahan Gaji-Kas Kecil"
 DESCRIPTION = (
-    "Tujuan: (1) kerangka pemuat modul inti - modul di modules/<id>/ (module.json, server.mjs, public/) dimuat saat start, "
+    "Baru di 1.0.20: sesi login disimpan di database (tabel baru app_sessions) sehingga pengguna tidak keluar sendiri "
+    "saat server dimulai ulang atau modul dipasang; masa berlaku 12 jam sejak aktivitas terakhir. Logout dan hapus "
+    "pengguna tetap langsung mengakhiri sesi. Migrasi: hanya CREATE TABLE IF NOT EXISTS app_sessions saat start, "
+    "tidak ada data lama yang diubah. Setelah pemasangan semua pengguna perlu masuk sekali lagi. "
+    "Bagian Kotak Masuk WhatsApp di app.mjs hanya aktif bila modul whatsapp terpasang; tanpa modul itu dilewati. "
+    "Termasuk isi 1.0.19: (1) kerangka pemuat modul inti - modul di modules/<id>/ (module.json, server.mjs, public/) dimuat saat start, "
     "rute /api/modules/<id>/... dengan pemeriksaan login & hak akses oleh inti, aset /modules/<id>/..., registri layanan "
     "antar-modul, modul yang gagal dimuat dilewati tanpa menghentikan inti/modul lain, status di /api/core/modules (master). "
     "Saat ini belum ada modul yang dipindah, sehingga perilaku aplikasi tidak berubah. (2) Gaji gudang tidak lagi membuat "
