@@ -3198,7 +3198,7 @@ createServer(async(req,res)=>{ const url=new URL(req.url,`http://${req.headers.h
   if(req.method==='GET'&&url.pathname.startsWith('/modules/')&&serveModuleAsset(moduleRuntime,{pathname:url.pathname,res,mime}))return;
   // Berkas antarmuka wajib selalu baru. Perhitungan gaji tidak boleh memakai
   // JavaScript lama setelah modul diperbarui, walaupun browser masih terbuka.
-  if(req.method==='GET'&&['/','/index.html','/app.js','/styles.css','/responsive-layout.css','/assets.js','/maturity-reminders.js','/jakarta-receivables.js','/jakarta-receivables.css','/piutang-labels.js','/accounting-lite.js','/accounting-lite.css','/sinosure.js','/sinosure-deliveries.js','/sinosure-wecom.js','/sinosure-sync.js','/sinosure-menu.js'].includes(url.pathname)){
+  if(req.method==='GET'&&['/','/index.html','/app.js','/styles.css','/responsive-layout.css','/assets.js','/maturity-reminders.js','/jakarta-receivables.js','/jakarta-receivables.css','/piutang-labels.js','/sinosure.js','/sinosure-deliveries.js','/sinosure-wecom.js','/sinosure-sync.js','/sinosure-menu.js'].includes(url.pathname)){
     const requested=url.pathname==='/'?'/index.html':url.pathname;
     let content=await readFile(join(PUBLIC,requested));
     if(requested==='/index.html')content=Buffer.from(`${content.toString('utf8')}<link rel="stylesheet" href="/jakarta-receivables.css?v=5"><script src="/maturity-reminders.js?v=3"></script><script src="/piutang-whatsapp.js?v=1"></script><script src="/returns-manual.js?v=1"></script><script src="/jakarta-receivables.js?v=12"></script><script src="/piutang-labels.js?v=1"></script>${moduleHeadTags(moduleRuntime)}`);

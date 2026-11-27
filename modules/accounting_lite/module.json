@@ -1,0 +1,8 @@
+{
+  "id": "accounting_lite",
+  "title": "Cahaya Accounting",
+  "version": "1.8.0",
+  "permission": "accounting_lite",
+  "description": "Accounting Lite: rekening, jurnal, stok FIFO, laporan keuangan, tutup buku, Cek List PIB, dan Invoicing. Tahap 1 pemindahan: aset tampilan tinggal di modules/accounting_lite/public/; backend masih di app.mjs dengan URL /api/accounting* yang sama.",
+  "frontend": { "scripts": [], "styles": [] }
+}

@@ -83,8 +83,9 @@ def main() -> None:
         (ROOT / "app.mjs", "app.mjs"),
         (ROOT / "public" / "app.js", "public/app.js"),
         (ROOT / "public" / "responsive-layout.css", "public/responsive-layout.css"),
-        (ROOT / "public" / "accounting-lite.js", "public/accounting-lite.js"),
-        (ROOT / "public" / "accounting-lite.css", "public/accounting-lite.css"),
+        (ROOT / "modules" / "accounting_lite" / "module.json", "modules/accounting_lite/module.json"),
+        (ROOT / "modules" / "accounting_lite" / "public" / "accounting-lite.js", "modules/accounting_lite/public/accounting-lite.js"),
+        (ROOT / "modules" / "accounting_lite" / "public" / "accounting-lite.css", "modules/accounting_lite/public/accounting-lite.css"),
         (ROOT / "scripts" / "export_accounting_lite.py", "scripts/export_accounting_lite.py"),
         # The installer allows payload under modules/. This compact database
         # includes all and only accounting_* tables from the local server.

@@ -720,9 +720,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Elemen <script> yang dimasukkan melalui innerHTML tidak dieksekusi browser.
   // Muat modul secara eksplisit agar Accounting Lite selalu aktif setelah CAP siap.
   // Naikkan versi saat logika laporan berubah agar browser tidak memakai skrip cache lama.
-  const accountingAssetVersion='20261106-normal-balance-v6';
-  const accountingStyle=document.createElement('link');accountingStyle.rel='stylesheet';accountingStyle.href='/accounting-lite.css?v='+accountingAssetVersion;document.head.append(accountingStyle);
-  const accountingScript=document.createElement('script');accountingScript.src='/accounting-lite.js?v='+accountingAssetVersion;document.head.append(accountingScript);
+  // Aset Accounting Lite tinggal di modules/accounting_lite/public/ (disajikan inti di /modules/accounting_lite/).
+  // Tetap dimuat di sini, sesudah responsive-layout.css, agar urutan CSS sama seperti sebelum pemindahan.
+  const accountingAssetVersion='20261127-module-v1';
+  const accountingStyle=document.createElement('link');accountingStyle.rel='stylesheet';accountingStyle.href='/modules/accounting_lite/accounting-lite.css?v='+accountingAssetVersion;document.head.append(accountingStyle);
+  const accountingScript=document.createElement('script');accountingScript.src='/modules/accounting_lite/accounting-lite.js?v='+accountingAssetVersion;document.head.append(accountingScript);
   const sinosureScript=document.createElement('script');sinosureScript.src='/sinosure.js';document.head.append(sinosureScript);
   const sinosureDeliveryScript=document.createElement('script');sinosureDeliveryScript.src='/sinosure-deliveries.js';document.head.append(sinosureDeliveryScript);
   const sinosureWecomScript=document.createElement('script');sinosureWecomScript.src='/sinosure-wecom.js';document.head.append(sinosureWecomScript);

@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 # Reinstall 1.6.1 is the baseline package.  Upgrade packages must always have
 # a higher semantic version so CAP's installer can apply them afterward.
-VERSION = "1.7.0"
+VERSION = "1.8.0"
 RELEASE = ROOT / "release" / f"package-accounting-upgrade-{VERSION}"
 ZIP = ROOT / "release" / f"CAP-Accounting-Upgrade-{VERSION}.zip"
 
@@ -245,8 +245,10 @@ def main() -> None:
         (ROOT / "app.mjs", "app.mjs"),
         (ROOT / "public" / "app.js", "public/app.js"),
         (ROOT / "public" / "responsive-layout.css", "public/responsive-layout.css"),
-        (ROOT / "public" / "accounting-lite.js", "public/accounting-lite.js"),
-        (ROOT / "public" / "accounting-lite.css", "public/accounting-lite.css"),
+        # Sejak 1.8.0 aset tampilan tinggal di modules/accounting_lite/ (tahap 1 pemindahan modul).
+        (ROOT / "modules" / "accounting_lite" / "module.json", "modules/accounting_lite/module.json"),
+        (ROOT / "modules" / "accounting_lite" / "public" / "accounting-lite.js", "modules/accounting_lite/public/accounting-lite.js"),
+        (ROOT / "modules" / "accounting_lite" / "public" / "accounting-lite.css", "modules/accounting_lite/public/accounting-lite.css"),
         (ROOT / "scripts" / "export_accounting_lite.py", "scripts/export_accounting_lite.py"),
         (ROOT / "scripts" / "rebuild_accounting_lite_configuration.mjs", "scripts/rebuild_accounting_lite_configuration.mjs"),
     ]
@@ -282,7 +284,7 @@ def main() -> None:
         "id": "accounting_lite",
         "title": "Upgrade (Input Admin) Accounting",
         "version": VERSION,
-        "description": "Perbaikan terbaru Accounting Lite, termasuk Invoice Komersial ukuran LX310 9,5 × 5,5 inci, Preview Faktur Pajak terpisah, jatuh tempo invoice, dan pengaturan teks rekening pembayaran. Paket tidak mengubah jurnal, stok, maupun nominal transaksi yang sudah ada.",
+        "description": "Tahap 1 pemindahan modul: aset tampilan Accounting Lite pindah ke modules/accounting_lite/ dan dimuat dari /modules/accounting_lite/. Memuat juga Invoice Komersial ukuran LX310 9,5 × 5,5 inci, Preview Faktur Pajak terpisah, jatuh tempo invoice, dan pengaturan teks rekening pembayaran. Paket tidak mengubah jurnal, stok, maupun nominal transaksi yang sudah ada.",
         "permissions": ["accounting_lite"],
         "files": files,
         "migrations": migrations_list,
