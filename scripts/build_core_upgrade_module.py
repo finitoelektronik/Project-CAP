@@ -8,7 +8,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "1.0.20"
+VERSION = "1.0.21"
 PACKAGE_DIR = ROOT / "release" / f"package-cap-core-{VERSION}"
 OUTPUT = ROOT / "release" / f"CAP-Core-Update-{VERSION}.zip"
 FILES = (
@@ -16,11 +16,15 @@ FILES = (
     (ROOT / "modules" / "_core" / "module-loader.mjs", "payload/modules/_core/module-loader.mjs", "modules/_core/module-loader.mjs"),
     (ROOT / "modules" / "README.md", "payload/modules/README.md", "modules/README.md"),
     (ROOT / "public" / "app.js", "payload/public/app.js", "public/app.js"),
+    (ROOT / "public" / "index.html", "payload/public/index.html", "public/index.html"),
     (ROOT / "CONTEXT.md", "payload/CONTEXT.md", "CONTEXT.md"),
 )
-TITLE = "Sesi login tahan restart, kerangka modul inti & pemisahan Gaji-Kas Kecil"
+TITLE = "Kata sandi tidak tampil di link, sesi login tahan restart, kerangka modul inti"
 DESCRIPTION = (
-    "Baru di 1.0.20: sesi login disimpan di database (tabel baru app_sessions) sehingga pengguna tidak keluar sendiri "
+    "Baru di 1.0.21: nama pengguna dan kata sandi tidak lagi bisa muncul di link halaman login. Form login memakai "
+    "POST, dan server mengalihkan POST / serta link lama berisi username/password ke halaman bersih (303) tanpa membaca "
+    "isinya. Berkas tambahan: public/index.html. Migrasi database: tidak ada. "
+    "Termasuk isi 1.0.20: sesi login disimpan di database (tabel baru app_sessions) sehingga pengguna tidak keluar sendiri "
     "saat server dimulai ulang atau modul dipasang; masa berlaku 12 jam sejak aktivitas terakhir. Logout dan hapus "
     "pengguna tetap langsung mengakhiri sesi. Migrasi: hanya CREATE TABLE IF NOT EXISTS app_sessions saat start, "
     "tidak ada data lama yang diubah. Setelah pemasangan semua pengguna perlu masuk sekali lagi. "
