@@ -3192,6 +3192,9 @@ await loadModules(moduleRuntime,{root:ROOT,context:{db,ROOT,DATA,json,readJson,r
 const whatsappInboxSend=async(phone,{message,image,payload})=>{const setting=whatsappApiSetting();if(payload){if(payload.type!=='interactive'||!payload.interactive)throw new Error('Jenis payload WhatsApp tidak didukung.');return postWhatsappMessage(setting,phone,{type:'interactive',interactive:payload.interactive},'inbox');}const file=whatsappImageInput(image);manualWhatsappPayload(message,file?'cek':null);return postWhatsappMessage(setting,phone,manualWhatsappPayload(message,file?await uploadWhatsappImage(setting,file):null),'inbox');};
 moduleRuntime.services.get('whatsapp.atur_pengirim')?.handler(whatsappInboxSend);
 createServer(async(req,res)=>{ const url=new URL(req.url,`http://${req.headers.host}`); try {
+  // Kata sandi tidak boleh tampil di link. Form login yang terkirim sebelum JavaScript siap
+  // (atau link lama berisi ?username=&password=) dialihkan ke halaman bersih tanpa membaca isinya.
+  if(['/','/index.html'].includes(url.pathname)&&(req.method==='POST'||(req.method==='GET'&&['username','password'].some(key=>url.searchParams.has(key))))){req.resume();const clean=new URLSearchParams(url.searchParams);clean.delete('username');clean.delete('password');res.writeHead(303,{Location:`/${clean.size?`?${clean}`:''}`,'Cache-Control':'no-store'});return res.end();}
   if(req.method==='GET'&&url.pathname.startsWith('/modules/')&&serveModuleAsset(moduleRuntime,{pathname:url.pathname,res,mime}))return;
   // Berkas antarmuka wajib selalu baru. Perhitungan gaji tidak boleh memakai
   // JavaScript lama setelah modul diperbarui, walaupun browser masih terbuka.
