@@ -56,6 +56,7 @@ export const YEAR_TABLES = [
   { name: 'accounting_inventory_documents', where: 'substr(transaction_date,1,4)=:year' },
   { name: 'accounting_inventory_document_lines', where: `document_id IN (${DOCS_OF_YEAR})` },
   { name: 'accounting_inventory_document_extra_lines', where: `document_id IN (${DOCS_OF_YEAR})` },
+  { name: 'accounting_inventory_document_item_journals', where: `document_id IN (${DOCS_OF_YEAR})` },
   { name: 'accounting_inventory_fifo_batches', where: `receipt_line_id IN (${DOC_LINES_OF_YEAR})` },
   { name: 'accounting_inventory_fifo_allocations', where: `issue_line_id IN (${DOC_LINES_OF_YEAR})` },
   { name: 'accounting_invoice_lines', where: "invoice_id IN (SELECT id FROM accounting_invoices WHERE substr(transaction_date,1,4)=:year)" },

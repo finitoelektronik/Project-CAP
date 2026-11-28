@@ -2097,8 +2097,13 @@ function ensureInventoryExtraLinesTable(){
   if(inventoryExtraLinesReady)return;
   db.exec("CREATE TABLE IF NOT EXISTS accounting_inventory_document_extra_lines (id INTEGER PRIMARY KEY AUTOINCREMENT, document_id INTEGER NOT NULL, account_code TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', debit REAL NOT NULL DEFAULT 0, credit REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, CHECK ((debit=0)<>(credit=0)))");
   db.exec('CREATE INDEX IF NOT EXISTS idx_accounting_inventory_extra_lines_document ON accounting_inventory_document_extra_lines(document_id)');
+  // Penanda dokumen stok yang jurnalnya diambil dari rekening Manajemen Barang
+  // (tanpa rekening lawan). Dokumen lama, BRM PIB, dan invoice tidak memakainya.
+  db.exec("CREATE TABLE IF NOT EXISTS accounting_inventory_document_item_journals (document_id INTEGER PRIMARY KEY, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)");
   inventoryExtraLinesReady=true;
 }
+function inventoryItemJournal(documentId){ensureInventoryExtraLinesTable();return Boolean(db.prepare('SELECT 1 FROM accounting_inventory_document_item_journals WHERE document_id=?').get(documentId));}
+function writeInventoryItemJournal(documentId,enabled){ensureInventoryExtraLinesTable();if(enabled)db.prepare('INSERT OR IGNORE INTO accounting_inventory_document_item_journals(document_id) VALUES (?)').run(documentId);else db.prepare('DELETE FROM accounting_inventory_document_item_journals WHERE document_id=?').run(documentId);}
 ensureInventoryExtraLinesTable();
 function normalizeInventoryExtraLines(value){
   // undefined/null = form lama yang tidak mengenal baris tambahan: biarkan apa adanya.
@@ -2169,6 +2174,7 @@ function rebuildOperationalInventoryFifo(){
   const updateJournal=db.prepare('UPDATE accounting_journal_entries SET amount=? WHERE id=?');
   ensureInventoryExtraLinesTable();
   const selectExtraLines=db.prepare('SELECT account_code,description,debit,credit FROM accounting_inventory_document_extra_lines WHERE document_id=? ORDER BY id');
+  const itemJournalDocuments=new Set(db.prepare('SELECT document_id FROM accounting_inventory_document_item_journals').all().map(row=>Number(row.document_id)));
   for(const document of documents.values()){
     if(document.description==='__LEGACY_FIFO_OPENING__')continue;
     const invoice=document.invoice_id?db.prepare('SELECT i.*,c.customer_name FROM accounting_invoices i JOIN accounting_invoice_customers c ON c.id=i.customer_id WHERE i.id=?').get(document.invoice_id):null;
@@ -2178,9 +2184,12 @@ function rebuildOperationalInventoryFifo(){
     // transaksi BRK lama akan salah divalidasi sebagai transaksi Kas/Bank.
     // Dokumen baru selalu memiliki rekening lawan (atau invoice_id), sehingga
     // jurnal baru tetap dihitung dan divalidasi secara penuh.
-    const hasJournalSource=Boolean(invoice||String(document.counter_account_code||'').trim());
+    // Dokumen bertanda "jurnal dari Manajemen Barang" tidak punya rekening lawan:
+    // kedua sisi jurnal diambil dari rekening barang per baris.
+    const itemJournal=!invoice&&itemJournalDocuments.has(Number(document.document_id));
+    const hasJournalSource=Boolean(invoice||itemJournal||String(document.counter_account_code||'').trim());
     if(!hasJournalSource)continue;
-    const counter=invoice?null:postingAccount(document.counter_account_code,document.transaction_kind==='sale'?'Rekening Kas/Bank':'Rekening lawan');
+    const counter=invoice||itemJournal?null:postingAccount(document.counter_account_code,document.transaction_kind==='sale'?'Rekening Kas/Bank':'Rekening lawan');
     const journalLines=new Map();
     if(invoice){
       const profile=accountingInvoiceProfile(),receivable=postingAccount(invoice.receivable_account_code,'Rekening Piutang Invoice'),sales=postingAccount(profile.sales_account_code,'Rekening Penjualan Invoice'),vat=postingAccount(profile.vat_payable_account_code,'Rekening Hutang PPN Invoice');
@@ -2200,7 +2209,7 @@ function rebuildOperationalInventoryFifo(){
           addJournalLine(journalLines,counter.account_code,0,total,document.description||document.document_number);
         }else{
           addJournalLine(journalLines,item.debit_purchase_code,total,0,`purchase ${item.item_name}`);
-          addJournalLine(journalLines,counter.account_code,0,total,document.description||document.document_number);
+          addJournalLine(journalLines,itemJournal?item.credit_purchase_code:counter.account_code,0,total,document.description||document.document_number);
         }
       }else if(document.transaction_kind==='sale'){
         if(invoice){
@@ -2214,9 +2223,16 @@ function rebuildOperationalInventoryFifo(){
         addJournalLine(journalLines,item.debit_sales_code,total,0,`sale ${item.item_name}`);
         addJournalLine(journalLines,item.credit_sales_code,0,total,`sale ${item.item_name}`);
       }else if(document.transaction_kind==='adjustment_in'){
+        // Mode Manajemen Barang: pasangan Barang Masuk (debit/kredit pembelian).
         addJournalLine(journalLines,item.debit_purchase_code,total,0,`Penyesuaian tambah ${item.item_name}`);
-        addJournalLine(journalLines,counter.account_code,0,total,document.description||`Penyesuaian tambah ${item.item_name}`);
+        addJournalLine(journalLines,itemJournal?item.credit_purchase_code:counter.account_code,0,total,document.description||`Penyesuaian tambah ${item.item_name}`);
       }else if(document.transaction_kind==='adjustment_out'){
+        if(itemJournal){
+          // Mode Manajemen Barang: pasangan Barang Keluar (debit/kredit penjualan) senilai FIFO.
+          addJournalLine(journalLines,item.debit_sales_code,cost,0,document.description||`Penyesuaian kurang ${item.item_name}`);
+          addJournalLine(journalLines,item.credit_sales_code,0,cost,`Penyesuaian kurang ${item.item_name}`);
+          continue;
+        }
         addJournalLine(journalLines,counter.account_code,cost,0,document.description||`Penyesuaian kurang ${item.item_name}`);
         addJournalLine(journalLines,item.debit_purchase_code,0,cost,`Penyesuaian kurang ${item.item_name}`);
       }
@@ -2307,7 +2323,9 @@ function saveInventoryDocument(input,user){
     if(!Number.isFinite(line.quantity)||line.quantity<=0||!Number.isFinite(line.unit_price)||line.unit_price<0)throw new Error('Jumlah dan harga barang tidak valid.');
     if((kind==='purchase'||kind==='sale'||kind==='adjustment_in')&&line.unit_price<=0)throw new Error('Harga satuan wajib lebih dari nol.');
   }
-  const counter=postingAccount(counterAccountCode,'Rekening lawan');
+  // journal_mode=item: jurnal dari rekening Manajemen Barang, tanpa rekening lawan.
+  const itemJournal=String(input.journal_mode||'')==='item'&&!/^BRM\s+PIB\b/i.test(description);
+  const counter=itemJournal?{account_code:''}:postingAccount(counterAccountCode,'Rekening lawan');
   if(kind==='purchase'){
     if(!['cash_bank','payable'].includes(paymentMode))throw new Error('Pilih cara pembayaran pembelian.');
     if(paymentMode==='payable'){
@@ -2324,6 +2342,7 @@ function saveInventoryDocument(input,user){
     const insertLine=db.prepare('INSERT INTO accounting_inventory_document_lines (document_id,item_code,quantity,unit_price,total_amount) VALUES (?,?,?,?,?)');
     for(const line of lines)insertLine.run(documentId,line.item.item_code,line.quantity,line.unit_price,kind==='sale'?line.quantity*line.unit_price:kind==='adjustment_out'?0:line.quantity*line.unit_price);
     writeInventoryExtraLines(documentId,extraLines||[]);
+    writeInventoryItemJournal(documentId,itemJournal);
     rebuildOperationalInventoryFifo();
     db.exec('COMMIT');
     return {id:documentId,document_number:documentNumber,journal_id:journalId};
@@ -3009,7 +3028,7 @@ saveInventoryDocument=(input,user)=>{
 };
 function updateAccountingJournal(id,input,user){const current=accountingJournal(id);if(current.source==='legacy')throw new Error('Jurnal historis terkunci. Koreksi dilakukan melalui jurnal baru.');if(current.inventory_document)throw new Error('Jurnal transaksi stok terkunci. Gunakan penyesuaian stok baru untuk koreksi.');const transaction_date=String(input.transaction_date||'').trim(),description=String(input.description||'').trim().slice(0,2000),transaction_type=String(input.transaction_type||'Jurnal Umum').trim().slice(0,100),voucher_number=String(input.voucher_number||'').trim().slice(0,100);if(!/^\d{4}-\d{2}-\d{2}$/.test(transaction_date)||!voucher_number)throw new Error('Tanggal dan nomor bukti wajib diisi.');const lines=(Array.isArray(input.lines)?input.lines:[]).map(line=>({account_code:String(line.account_code||'').trim(),description:String(line.description||'').trim().slice(0,2000),debit:Number(line.debit||0),credit:Number(line.credit||0)})),protectedCodes=protectedInventoryAccountCodes();if(lines.length<2)throw new Error('Jurnal harus memiliki minimal dua baris.');for(const line of lines){if(!line.account_code||!db.prepare('SELECT 1 FROM accounting_accounts WHERE account_code=?').get(line.account_code))throw new Error('Rekening jurnal tidak valid.');if(protectedCodes.has(line.account_code))throw new Error('Rekening Persediaan atau HPP barang aktif hanya dapat diubah melalui transaksi stok.');if(!Number.isFinite(line.debit)||!Number.isFinite(line.credit)||line.debit<0||line.credit<0||(line.debit===0)===(line.credit===0))throw new Error('Setiap baris jurnal harus berisi tepat satu nominal debit atau kredit yang positif.');}const debit=lines.reduce((sum,line)=>sum+line.debit,0),credit=lines.reduce((sum,line)=>sum+line.credit,0);if(Math.abs(debit-credit)>=0.0001)throw new Error('Jurnal tidak seimbang: total debit harus sama dengan total kredit.');db.exec('BEGIN IMMEDIATE');try{db.prepare('UPDATE accounting_journal_entries SET voucher_number=?,transaction_date=?,description=?,amount=?,transaction_type=?,legacy_user_id=? WHERE id=?').run(voucher_number,transaction_date,description,debit,transaction_type,String(user?.username||''),id);db.prepare('DELETE FROM accounting_journal_lines WHERE journal_id=?').run(id);const insert=db.prepare('INSERT INTO accounting_journal_lines (journal_id,account_code,description,debit,credit) VALUES (?,?,?,?,?)');for(const line of lines)insert.run(id,line.account_code,line.description,line.debit,line.credit);db.exec('COMMIT');return accountingJournal(id);}catch(error){try{db.exec('ROLLBACK');}catch{}throw error;}}
 function saveAccountingJournal(input,user){const transaction_date=String(input.transaction_date||'').trim(),description=String(input.description||'').trim().slice(0,2000),transaction_type=String(input.transaction_type||'Jurnal Umum').trim().slice(0,100);if(!/^\d{4}-\d{2}-\d{2}$/.test(transaction_date))throw new Error('Tanggal jurnal wajib menggunakan format YYYY-MM-DD.');const lines=(Array.isArray(input.lines)?input.lines:[]).map(line=>({account_code:String(line.account_code||'').trim(),description:String(line.description||'').trim().slice(0,2000),debit:Number(line.debit||0),credit:Number(line.credit||0)})),protectedCodes=protectedInventoryAccountCodes();if(lines.length<2)throw new Error('Jurnal harus memiliki minimal dua baris.');for(const line of lines){if(!line.account_code||!db.prepare('SELECT 1 FROM accounting_accounts WHERE account_code=?').get(line.account_code))throw new Error(`Rekening tidak ditemukan: ${line.account_code||'(kosong)'}.`);if(protectedCodes.has(line.account_code))throw new Error('Rekening Persediaan atau HPP barang aktif hanya dapat diubah melalui transaksi stok.');if(!Number.isFinite(line.debit)||!Number.isFinite(line.credit)||line.debit<0||line.credit<0||(line.debit===0)===(line.credit===0))throw new Error('Setiap baris jurnal harus berisi tepat satu nominal debit atau kredit yang positif.');}const debit=lines.reduce((sum,line)=>sum+line.debit,0),credit=lines.reduce((sum,line)=>sum+line.credit,0);if(Math.abs(debit-credit)>=0.0001)throw new Error('Jurnal tidak seimbang: total debit harus sama dengan total kredit.');const voucher_number=String(input.voucher_number||`CAP-${transaction_date.replace(/-/g,'')}-${randomUUID().slice(0,8).toUpperCase()}`).trim().slice(0,100);if(!voucher_number)throw new Error('Nomor bukti wajib diisi.');db.exec('BEGIN IMMEDIATE');try{const result=db.prepare("INSERT INTO accounting_journal_entries (voucher_number,transaction_date,description,amount,transaction_type,legacy_user_id,source) VALUES (?,?,?,?,?,?,'manual')").run(voucher_number,transaction_date,description,debit,transaction_type,String(user?.username||'')),journalId=Number(result.lastInsertRowid),insert=db.prepare('INSERT INTO accounting_journal_lines (journal_id,account_code,description,debit,credit) VALUES (?,?,?,?,?)');for(const line of lines)insert.run(journalId,line.account_code,line.description,line.debit,line.credit);db.exec('COMMIT');return {id:journalId,voucher_number,transaction_date,description,transaction_type,debit_total:debit,credit_total:credit};}catch(error){try{db.exec('ROLLBACK');}catch{}throw error;}}
-function accountingInventoryDocument(id){const document=db.prepare('SELECT * FROM accounting_inventory_documents WHERE id=?').get(id);if(!document)throw new Error('Transaksi stok tidak ditemukan.');document.lines=db.prepare('SELECT id,item_code,quantity,unit_price,total_amount FROM accounting_inventory_document_lines WHERE document_id=? ORDER BY id').all(id).map(row=>({...row,quantity:Number(row.quantity),unit_price:Number(row.unit_price),total_amount:Number(row.total_amount)}));document.extra_lines=inventoryExtraLines(document.id);return document;}
+function accountingInventoryDocument(id){const document=db.prepare('SELECT * FROM accounting_inventory_documents WHERE id=?').get(id);if(!document)throw new Error('Transaksi stok tidak ditemukan.');document.lines=db.prepare('SELECT id,item_code,quantity,unit_price,total_amount FROM accounting_inventory_document_lines WHERE document_id=? ORDER BY id').all(id).map(row=>({...row,quantity:Number(row.quantity),unit_price:Number(row.unit_price),total_amount:Number(row.total_amount)}));document.extra_lines=inventoryExtraLines(document.id);document.journal_mode=inventoryItemJournal(document.id)?'item':(String(document.counter_account_code||'').trim()?'counter':'');return document;}
 function assertInventoryDocumentMutable(document){
   if(document.description==='__LEGACY_FIFO_OPENING__')throw new Error('Saldo awal FIFO historis adalah data sistem dan tidak dapat diubah atau dihapus.');
   if(accountingClosedYear(String(document.transaction_date||'').slice(0,4)))throw new Error('Tahun transaksi stok sudah ditutup. Transaksi tidak dapat diubah atau dihapus.');
@@ -3025,6 +3044,7 @@ function removeInventoryDocument(id){
     resetOperationalFifo();
     db.prepare('DELETE FROM accounting_inventory_document_lines WHERE document_id=?').run(document.id);
     writeInventoryExtraLines(document.id,[]);
+    writeInventoryItemJournal(document.id,false);
     db.prepare('DELETE FROM accounting_inventory_documents WHERE id=?').run(document.id);
     db.prepare('DELETE FROM accounting_journal_lines WHERE journal_id=?').run(document.journal_id);
     db.prepare('DELETE FROM accounting_journal_entries WHERE id=?').run(document.journal_id);
@@ -3067,7 +3087,9 @@ function replaceInventoryDocument(id,input,user){
     if(!Number.isFinite(line.quantity)||line.quantity<=0||!Number.isFinite(line.unit_price)||line.unit_price<0)throw new Error('Jumlah dan harga barang tidak valid.');
     if((kind==='purchase'||kind==='sale'||kind==='adjustment_in')&&line.unit_price<=0)throw new Error('Harga satuan wajib lebih dari nol.');
   }
-  const counter=postingAccount(counterAccountCode,'Rekening lawan');
+  // Dokumen yang sudah bertanda Manajemen Barang tetap begitu bila form edit tidak mengirim rekening lawan.
+  const itemJournal=(String(input?.journal_mode||'')==='item'||(!counterAccountCode&&inventoryItemJournal(original.id)))&&!/^BRM\s+PIB\b/i.test(description);
+  const counter=itemJournal?{account_code:''}:postingAccount(counterAccountCode,'Rekening lawan');
   if(kind==='purchase'){
     if(!['cash_bank','payable'].includes(paymentMode))throw new Error('Pilih cara pembayaran pembelian.');
     if(paymentMode==='payable'&&!db.prepare("SELECT 1 FROM accounting_legacy_suppliers WHERE supplier_code=? UNION ALL SELECT 1 FROM accounting_suppliers WHERE supplier_code=? LIMIT 1").get(supplierCode,supplierCode))throw new Error('Supplier wajib dipilih untuk pembelian hutang.');
@@ -3078,6 +3100,7 @@ function replaceInventoryDocument(id,input,user){
   try{
     resetOperationalFifo();
     writeInventoryExtraLines(original.id,extraLines);
+    writeInventoryItemJournal(original.id,itemJournal);
     db.prepare('UPDATE accounting_inventory_documents SET document_number=?,transaction_date=?,transaction_kind=?,supplier_code=?,payment_mode=?,counter_account_code=?,description=?,reference_number=? WHERE id=?').run(documentNumber,transactionDate,kind,supplierCode,paymentMode,counter.account_code,description,referenceNumber,original.id);
     db.prepare('DELETE FROM accounting_inventory_document_lines WHERE document_id=?').run(original.id);
     const insertLine=db.prepare('INSERT INTO accounting_inventory_document_lines (document_id,item_code,quantity,unit_price,total_amount) VALUES (?,?,?,?,?)');

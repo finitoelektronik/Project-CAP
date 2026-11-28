@@ -929,16 +929,15 @@ function stockDetailModal(kind,state){
   return new Promise(async resolve=>{
     let master;try{master=await stockDetailData();}catch(error){alert(error.message);resolve(null);return;}
     if(!master.items.length){alert('Belum ada barang dengan rekening Persediaan, Pendapatan Penjualan, dan HPP yang lengkap. Lengkapi melalui Manajemen Barang terlebih dahulu.');resolve(null);return;}
-    const isPurchase=kind==='purchase',isSale=kind==='sale',fifoPrice=kind==='adjustment_out';
+    // Rekening lawan hanya untuk dokumen lama yang memang memakainya; dokumen baru
+    // mengambil debit dan kredit dari rekening barang di Manajemen Barang.
+    const isPurchase=kind==='purchase',isSale=kind==='sale',fifoPrice=kind==='adjustment_out',useCounter=state.journal_mode==='counter';
     const supplierOptions='<option value="">— Tidak dipilih —</option>'+master.suppliers.map(item=>`<option value="${esc(item.supplier_code)}" ${state.supplier_code&&item.supplier_code===state.supplier_code?'selected':''}>${esc(item.supplier_code)} — ${esc(item.supplier_name)}</option>`).join('');
-    const el=modal(`<h2>Detail ${esc(STOCK_KIND_LABEL[kind])}</h2><p class="al-sub">Detail belum disimpan. Jurnal otomatis dihitung dari rekening default barang; semuanya tersimpan saat jurnal disimpan.</p><form data-stock-detail-form><div class="al-form-grid">${isPurchase?`<label>Supplier<select name="supplier_code">${supplierOptions}</select></label>`:''}<label>Rekening lawan${accountSearchField('counter_account_code',state.counter_account_code||'',true)}</label><label>Referensi bukti asal<input name="reference_number" value="${esc(state.reference_number||'')}" placeholder="Opsional"></label></div><div class="al-inventory-lines" data-inventory-lines></div><button type="button" class="al-btn" data-add-inventory-line>+ Barang</button>${fifoPrice?'<p class="al-sub">Nilai barang keluar dihitung otomatis dari FIFO.</p>':''}<div class="al-modal-foot"><button class="al-btn" type="button" data-stock-detail-cancel>Batal</button><button class="al-btn primary">Terapkan ke Jurnal</button></div></form>`);
+    const el=modal(`<h2>Detail ${esc(STOCK_KIND_LABEL[kind])}</h2><p class="al-sub">Detail belum disimpan. Rekening debit dan kredit diambil dari Manajemen Barang; semuanya tersimpan saat jurnal disimpan.</p><form data-stock-detail-form><div class="al-form-grid">${isPurchase?`<label>Supplier<select name="supplier_code">${supplierOptions}</select></label>`:''}${useCounter?`<label>Rekening lawan (dokumen lama)${accountSearchField('counter_account_code',state.counter_account_code||'',true)}</label>`:''}<label>Referensi bukti asal<input name="reference_number" value="${esc(state.reference_number||'')}" placeholder="Opsional"></label></div><div class="al-inventory-lines" data-inventory-lines></div><button type="button" class="al-btn" data-add-inventory-line>+ Barang</button>${fifoPrice?'<p class="al-sub">Nilai barang keluar dihitung otomatis dari FIFO.</p>':''}<div class="al-modal-foot"><button class="al-btn" type="button" data-stock-detail-cancel>Batal</button><button class="al-btn primary">Terapkan ke Jurnal</button></div></form>`);
     const form=q('[data-stock-detail-form]',el),list=q('[data-inventory-lines]',form),counter=q('[data-named-account-picker]',form);
     const addRow=(line={})=>{list.insertAdjacentHTML('beforeend',stockItemLine());const row=q('.al-inventory-line:last-child',list),item=master.items.find(entry=>entry.item_code===line.item_code);wireStockItemPicker(row);if(item){q('[data-inventory-item]',row).value=item.item_code;q('[data-stock-item-search]',row).value=item.item_code+' — '+item.item_name;q('[data-stock-item-clear]',row).hidden=false;}if(line.quantity)q('[data-inventory-quantity]',row).value=String(line.quantity);const price=q('[data-inventory-price]',row);if(fifoPrice){price.value='';price.disabled=true;price.placeholder='Otomatis dari FIFO';}else{price.placeholder=isSale?'Harga jual satuan':'Harga satuan';if(line.unit_price)price.value=journalInputMoney(line.unit_price);}wireRupiahInputs(row);};
     (state.lines?.length?state.lines:[{}]).forEach(addRow);
-    wireNamedAccountPicker(counter);
-    const setCounter=code=>{const account=accounts.find(row=>row.account_code===code),hidden=q('[name="counter_account_code"]',counter);if(!account||hidden.value)return;hidden.value=account.account_code;q('[data-account-search]',counter).value=accountPickerLabel(account);q('[data-account-clear]',counter).hidden=false;};
-    const defaultCounter=()=>{const first=master.items.find(item=>item.item_code===qa('[data-inventory-item]',form).map(input=>input.value).find(Boolean));if(isPurchase&&first?.purchase_account_code)return setCounter(first.purchase_account_code);const text=isPurchase?'pembelian barang jadi':isSale?'pendapatan penjualan':'';const account=text&&accounts.find(item=>item.is_posting&&item.account_name.toLocaleLowerCase('id-ID').includes(text));if(account)setCounter(account.account_code);};
-    defaultCounter();form.addEventListener('change',event=>{if(event.target.matches('[data-inventory-item]'))defaultCounter();});
+    if(counter)wireNamedAccountPicker(counter);
     q('[data-add-inventory-line]',form).onclick=()=>addRow();
     form.addEventListener('click',event=>{if(event.target.matches('[data-remove-inventory-line]'))event.target.closest('.al-inventory-line').remove();});
     const finish=value=>{el.remove();resolve(value);};
@@ -947,7 +946,7 @@ function stockDetailModal(kind,state){
       const lines=qa('.al-inventory-line',form).map(row=>({item_code:q('[data-inventory-item]',row).value,quantity:journalAmount(q('[data-inventory-quantity]',row).value),unit_price:fifoPrice?0:journalAmount(q('[data-inventory-price]',row).value)})).filter(line=>line.item_code||line.quantity||line.unit_price);
       if(!lines.length){alert('Tambahkan sedikitnya satu barang.');return;}
       if(lines.some(line=>!line.item_code||!(line.quantity>0)||(!fifoPrice&&!(line.unit_price>0)))){alert('Setiap baris barang wajib berisi barang, jumlah, dan harga satuan yang lebih dari nol.');return;}
-      const counterCode=q('[name="counter_account_code"]',form).value;if(!counterCode){alert('Pilih rekening lawan.');return;}
+      const counterCode=useCounter?q('[name="counter_account_code"]',form).value:'';if(useCounter&&!counterCode){alert('Pilih rekening lawan.');return;}
       finish({supplier_code:isPurchase?q('[name="supplier_code"]',form).value:'',counter_account_code:counterCode,reference_number:q('[name="reference_number"]',form).value.trim(),lines});};
   });
 }
@@ -959,7 +958,7 @@ journalModal=async function(journal=null){
   // Dokumen stok yang boleh diedit lewat form ini: dibuat di CAP (punya rekening lawan), bukan BRM PIB / invoice.
   let doc=null;
   if(journal?.inventory_document){try{doc=await api('/api/accounting-lite/inventory-documents/'+journal.inventory_document.id);}catch{doc=null;}
-    if(!doc||!String(doc.counter_account_code||'').trim()||doc.invoice_id||/^BRM\s+PIB\b/i.test(String(doc.description||''))){doc=null;}}
+    if(!doc||!['item','counter'].includes(doc.journal_mode)||doc.invoice_id||/^BRM\s+PIB\b/i.test(String(doc.description||''))){doc=null;}}
   const stockEdit=Boolean(doc);
   if(journal?.inventory_document&&!stockEdit){const select=document.createElement('select');select.name='transaction_type';select.disabled=true;select.innerHTML=`<option>${esc(journalTypeLabel(journal.transaction_type||STOCK_KIND_LABEL[journal.inventory_document.transaction_kind]||''))}</option>`;typeInput.replaceWith(select);return;}
   const current=stockEdit?STOCK_KIND_LABEL[doc.transaction_kind]:journal?String(journal.transaction_type||'Jurnal Umum'):'Jurnal Umum';
@@ -971,7 +970,7 @@ journalModal=async function(journal=null){
   // jurnal (terkunci) di daftar input jurnal, seperti aplikasi lama.
   const panel=document.createElement('div');panel.className='al-stock-detail';panel.hidden=true;panel.innerHTML='<button type="button" class="al-btn" data-stock-detail-open>Detail</button><p class="al-sub" data-stock-detail-status>Isi detail barang; baris jurnal terisi otomatis sesuai rekening default barang.</p>';
   q('.al-form-grid',form).after(panel);
-  const state={kind:stockEdit?doc.transaction_kind:'',supplier_code:doc?.supplier_code||'',counter_account_code:doc?.counter_account_code||'',reference_number:doc?.reference_number||'',lines:(doc?.lines||[]).map(line=>({item_code:line.item_code,quantity:line.quantity,unit_price:doc.transaction_kind==='adjustment_out'?0:line.unit_price})),auto:[]};
+  const state={journal_mode:stockEdit?doc.journal_mode:'item',kind:stockEdit?doc.transaction_kind:'',supplier_code:doc?.supplier_code||'',counter_account_code:doc?.counter_account_code||'',reference_number:doc?.reference_number||'',lines:(doc?.lines||[]).map(line=>({item_code:line.item_code,quantity:line.quantity,unit_price:doc.transaction_kind==='adjustment_out'?0:line.unit_price})),auto:[]};
   const status=q('[data-stock-detail-status]',panel),field=name=>q(`[name="${name}"]`,form);
   if(stockEdit){
     // Buka kunci form jurnal stok: tanggal tetap dikunci agar urutan FIFO konsisten.
@@ -989,7 +988,7 @@ journalModal=async function(journal=null){
   const extraLines=()=>qa('.al-line:not(.al-line-auto)',form).map(row=>({account_code:q('[name=account_code]',row).value,description:q('[name=description]',row).value,debit:journalAmount(q('[name=debit]',row).value),credit:journalAmount(q('[name=credit]',row).value)})).filter(line=>line.account_code||line.debit||line.credit);
   const refreshTotals=()=>{const rows=qa('.al-line',form),debit=rows.reduce((sum,row)=>sum+journalAmount(q('[name=debit]',row).value),0),credit=rows.reduce((sum,row)=>sum+journalAmount(q('[name=credit]',row).value),0);q('[data-debit]',dialog).textContent=money(debit);q('[data-kredit]',dialog).textContent=money(credit);};
   dialog.addEventListener('input',()=>setTimeout(refreshTotals,0));dialog.addEventListener('click',event=>{if(event.target.matches('[data-remove],[data-add-line]'))setTimeout(refreshTotals,0);});
-  const payload=(forPreview=false)=>{const kind=state.kind;return {transaction_kind:kind,inventory_flow:kind,transaction_date:field('transaction_date').value,document_number:field('voucher_number').value.trim()||(forPreview?'PRATINJAU':''),description:field('description').value.trim(),supplier_code:state.supplier_code,payment_mode:kind==='purchase'&&state.supplier_code?'payable':'cash_bank',counter_account_code:state.counter_account_code,reference_number:state.reference_number,lines:state.lines,extra_lines:extraLines()};};
+  const payload=(forPreview=false)=>{const kind=state.kind;return {transaction_kind:kind,inventory_flow:kind,transaction_date:field('transaction_date').value,document_number:field('voucher_number').value.trim()||(forPreview?'PRATINJAU':''),description:field('description').value.trim(),supplier_code:state.supplier_code,payment_mode:kind==='purchase'&&state.supplier_code?'payable':'cash_bank',journal_mode:state.journal_mode==='counter'?'':'item',counter_account_code:state.journal_mode==='counter'?state.counter_account_code:'',reference_number:state.reference_number,lines:state.lines,extra_lines:extraLines()};};
   const drawAuto=()=>{
     // Baris hasil Detail masuk ke daftar input jurnal paling atas, terkunci (tidak bisa diubah/dihapus manual).
     qa('.al-line-auto',form).forEach(row=>row.remove());
@@ -1020,5 +1019,28 @@ journalModal=async function(journal=null){
     catch(error){alert(error.message);if(submit)submit.disabled=false;}
   },true);
   applyType();if(stockEdit)await preview();
+};
+// Form "+ Transaksi Stok" dan edit stok mengikuti aturan yang sama: rekening debit
+// dan kredit dari Manajemen Barang, tanpa rekening lawan. Dokumen lama yang memang
+// memakai rekening lawan tetap menampilkannya saat diedit.
+const inventoryModalWithCounterField=inventoryModal;
+inventoryModal=async function(){
+  const modalCount=qa('.al-modal-bg').length;
+  await inventoryModalWithCounterField();
+  const dialog=qa('.al-modal-bg').at(-1),form=dialog&&q('[data-inventory-form]',dialog);
+  if(!form||qa('.al-modal-bg').length<=modalCount)return;
+  q('[name="counter_account_code"]',form)?.closest('label')?.remove();
+  if(!q('[name="journal_mode"]',form)){const mode=document.createElement('input');mode.type='hidden';mode.name='journal_mode';mode.value='item';form.append(mode);}
+  const sub=q('.al-sub',dialog);if(sub)sub.textContent='Satu transaksi membentuk Kartu Stok FIFO dan jurnal otomatis dari rekening barang di Manajemen Barang.';
+};
+const inventoryEditModalWithCounterField=inventoryEditModal;
+inventoryEditModal=async function(doc){
+  const modalCount=qa('.al-modal-bg').length;
+  await inventoryEditModalWithCounterField(doc);
+  const dialog=qa('.al-modal-bg').at(-1),form=dialog&&q('[data-inventory-edit-form]',dialog);
+  if(!form||qa('.al-modal-bg').length<=modalCount)return;
+  let mode=doc?.journal_mode;
+  if(!mode&&doc?.id){try{mode=(await api('/api/accounting-lite/inventory-documents/'+doc.id)).journal_mode;}catch{mode='';}}
+  if(mode==='item')q('[name="counter_account_code"]',form)?.closest('label')?.remove();
 };
 const waitForUser=()=>{const wait=setInterval(()=>{if(!window.capUser)return;clearInterval(wait);boot()},40)};if(window.capUser)boot();else waitForUser();})();
