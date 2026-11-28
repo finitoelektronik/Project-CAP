@@ -5,6 +5,13 @@
 //
 // Jalankan tanpa --apply untuk preflight, lalu hentikan server CAP lokal dan
 // jalankan dengan --apply setelah hasil preflight disetujui.
+//
+//   node scripts/import_accounting_2026_february_onward.mjs \
+//     --source-db <database staging> [--source-server "(local)"] [--target data/app.db] \
+//     [--source-name "<keterangan sumber untuk audit>"] [--apply]
+//
+// Impor dapat diulang: jurnal, dokumen stok, invoice, PIB, dan FIFO Februari–Desember
+// (termasuk jurnal sistem SYS-FIFO-20260131) diganti seluruhnya dari staging.
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -18,7 +25,10 @@ const DATABASE=option('--target',join(ROOT,'data','app.db'));
 const SOURCE_DATABASE=option('--source-db','CAP_Accounting_2026_February_Plus_Import');
 const SOURCE_SERVER=option('--source-server','.');
 const START='2026-02-01',END='2027-01-01';
-const SOURCE_NAME='CAP2026/akuntansi2026CAPBJ (2).bak · Februari–terakhir sebagai input baru';
+const SOURCE_NAME=option('--source-name','CAP2026/akuntansi2026CAPBJ (2).bak · Februari–terakhir sebagai input baru');
+// PowerShell 7 dipakai bila ada; bila tidak terpasang, Windows PowerShell 5.1 (sudah terbukti
+// membaca staging yang sama pada impor Januari dan impor 28-11-2026).
+const POWERSHELL=(()=>{try{execFileSync('pwsh.exe',['-NoProfile','-Command','$PSVersionTable.PSVersion.Major'],{stdio:'ignore'});return 'pwsh.exe';}catch{return 'powershell.exe';}})();
 const text=value=>value==null?'':String(value).trim();
 const number=value=>Number(value||0);
 const sqlDate=value=>String(value||'').slice(0,10);
@@ -31,7 +41,7 @@ function sqlRows(query){
   const command=`$ErrorActionPreference='Stop';$cn=New-Object System.Data.SqlClient.SqlConnection 'Server=${SOURCE_SERVER};Integrated Security=SSPI;Initial Catalog=${SOURCE_DATABASE};Connect Timeout=20';$cn.Open();$cmd=$cn.CreateCommand();$cmd.CommandText='${query.replace(/'/g,"''")}';$adapter=New-Object System.Data.SqlClient.SqlDataAdapter $cmd;$table=New-Object System.Data.DataTable;[void]$adapter.Fill($table);$result=foreach($row in $table.Rows){$item=[ordered]@{};foreach($column in $table.Columns){$item[$column.ColumnName]=$row[$column.ColumnName]};[PSCustomObject]$item};$cn.Close();if($null -eq $result){'[]'}else{@($result)|ConvertTo-Json -Compress -Depth 4}`;
   // Windows PowerShell's legacy SQL client can fail to initialize on newer
   // .NET runtimes; PowerShell 7 uses the working runtime on this host.
-  const output=execFileSync('pwsh.exe',['-NoProfile','-Command',command],{encoding:'utf8',maxBuffer:256*1024*1024}).trim();
+  const output=execFileSync(POWERSHELL,['-NoProfile','-Command',command],{encoding:'utf8',maxBuffer:256*1024*1024}).trim();
   return output?JSON.parse(output):[];
 }
 function sourceData(){
@@ -102,10 +112,18 @@ function copyMasters(db,source){
   for(const row of source.suppliers)supplier.run(text(row.kode),text(row.nama),text(row.alamat),text(row.asal),text(row.keterangan));
 }
 function deleteTargetRange(db){
+  // PIB dalam rentang merujuk dokumen BRM dan jurnal yang akan diganti; tanpa ini
+  // pemeriksaan foreign key di akhir impor gagal.
+  const pibIds=db.prepare('SELECT id FROM accounting_pib_transactions WHERE transaction_date>=? AND transaction_date<?').all(START,END).map(row=>row.id);
+  if(pibIds.length){db.prepare(`DELETE FROM accounting_pib_lines WHERE pib_id IN (${pibIds.map(()=>'?').join(',')})`).run(...pibIds);db.prepare(`DELETE FROM accounting_pib_transactions WHERE id IN (${pibIds.map(()=>'?').join(',')})`).run(...pibIds);}
   const invoiceIds=db.prepare('SELECT id FROM accounting_invoices WHERE transaction_date>=? AND transaction_date<?').all(START,END).map(row=>row.id);
   if(invoiceIds.length){db.prepare(`DELETE FROM accounting_invoice_lines WHERE invoice_id IN (${invoiceIds.map(()=>'?').join(',')})`).run(...invoiceIds);db.prepare(`DELETE FROM accounting_invoices WHERE id IN (${invoiceIds.map(()=>'?').join(',')})`).run(...invoiceIds);}
   const docIds=db.prepare("SELECT id FROM accounting_inventory_documents WHERE (transaction_date>=? AND transaction_date<?) OR description IN ('__LEGACY_FIFO_OPENING__','__LEGACY_FIFO_SHORTFALL__')").all(START,END).map(row=>row.id);
   if(docIds.length){const lineIds=db.prepare(`SELECT id FROM accounting_inventory_document_lines WHERE document_id IN (${docIds.map(()=>'?').join(',')})`).all(...docIds).map(row=>row.id);if(lineIds.length)db.prepare(`DELETE FROM accounting_inventory_fifo_allocations WHERE issue_line_id IN (${lineIds.map(()=>'?').join(',')})`).run(...lineIds);db.prepare(`DELETE FROM accounting_inventory_document_lines WHERE document_id IN (${docIds.map(()=>'?').join(',')})`).run(...docIds);db.prepare(`DELETE FROM accounting_inventory_documents WHERE id IN (${docIds.map(()=>'?').join(',')})`).run(...docIds);}
+  // Jurnal sistem pembuka FIFO (bertanggal 1900) dari impor sebelumnya ikut diganti agar
+  // impor dapat diulang; tanpa ini nomor SYS-FIFO-20260131 bentrok.
+  db.prepare("DELETE FROM accounting_journal_lines WHERE journal_id IN (SELECT id FROM accounting_journal_entries WHERE voucher_number='SYS-FIFO-20260131')").run();
+  db.prepare("DELETE FROM accounting_journal_entries WHERE voucher_number='SYS-FIFO-20260131'").run();
   db.exec('DELETE FROM accounting_inventory_fifo_allocations');
   db.exec('DELETE FROM accounting_inventory_fifo_batches');
   const journalIds=db.prepare('SELECT id FROM accounting_journal_entries WHERE transaction_date>=? AND transaction_date<?').all(START,END).map(row=>row.id);
