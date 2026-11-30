@@ -18,6 +18,7 @@
     { "id": "online_shop", "label": "Resi Online Shop", "files": ["modules/online_shop/*", "public/modules/online_shop/*", "scripts/*online_shop*"] },
     { "id": "finance", "label": "Keuangan (Kas Kecil, Biaya Perusahaan, Stok Kantor)", "files": ["modules/finance/*", "public/modules/finance/*", "scripts/*petty_cash*", "scripts/build_finance_*"] },
     { "id": "accounting_lite", "label": "Cahaya Accounting", "files": ["modules/accounting_lite/*", "public/modules/accounting_lite/*", "public/accounting-lite.*", "scripts/*accounting*", "scripts/audit_inventory_balance.mjs", "scripts/normalize_account_segments_*", "scripts/repair_2026_account_code_collisions.mjs"] },
+    { "id": "accounting_lite_2", "label": "Accounting Lite 2 (fungsi Accounting Lite, database terpisah)", "files": ["modules/accounting_lite_2/*"] },
     { "id": "asset_management", "label": "Aset Perusahaan", "files": ["modules/asset_management/*", "public/modules/asset_management/*", "public/assets.js", "sql/*", "rancangan_database_aset.md"] },
     { "id": "maturity_reminders", "label": "Piutang (Pencairan & Piutang Jakarta)", "files": ["modules/maturity_reminders/*", "public/modules/maturity_reminders/*", "public/maturity-reminders.js", "public/jakarta-receivables.*", "public/piutang-*", "scripts/*jakarta*", "scripts/*maturity*"] },
     { "id": "sinosure", "label": "Sinosure", "files": ["modules/sinosure/*", "public/modules/sinosure/*", "public/sinosure*", "scripts/*sinosure*", "docs/intent/wecom-wedrive-excel.md"] },

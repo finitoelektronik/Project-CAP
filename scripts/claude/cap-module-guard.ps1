@@ -27,7 +27,7 @@ function Get-Lock { if (Test-Path -LiteralPath $lockPath) { return (Get-Content 
 # 1) Perintah penguncian lewat terminal.
 if ($tool -in @('PowerShell', 'Bash')) {
   $command = [string]$hook.tool_input.command
-  $match = [regex]::Match($command, 'cap-lock(?:\.ps1)?["'']?\s+(?:-Module\s+)?["'']?([a-z_]+)')
+  $match = [regex]::Match($command, 'cap-lock(?:\.ps1)?["'']?\s+(?:-Module\s+)?["'']?([a-z][a-z0-9_]*)')
   if (-not $match.Success) { exit 0 }
   $module = $match.Groups[1].Value
   if (-not ($registry.modules | Where-Object { $_.id -eq $module })) { Deny "Modul '$module' tidak dikenal. Pilihan modul:`n$moduleList" }
