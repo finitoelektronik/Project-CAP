@@ -2021,11 +2021,22 @@ function accountingSubsidiaryAccounts(kind='',search=''){const filter=accounting
 const accountingSubsidiaryLedgerWithFilteredRows=accountingSubsidiaryLedger;
 accountingSubsidiaryLedger=(start='',end='',limit=100,offset=0,kind='',accountCode='')=>{if(!accountCode)return {start,end,kind:['Piutang','Hutang'].includes(kind)?kind:'',account_code:'',requires_account:true,rows:[],totals:{debit:0,credit:0},page:{offset:0,limit:0,total:0,has_more:false}};const filter=accountingSubsidiaryFilter(kind,accountCode),account=db.prepare('SELECT account_code,account_name FROM accounting_accounts WHERE account_code=?').get(accountCode),subsidiary_kind=accountingSubsidiaryKindForCode(accountCode);if(!account||!subsidiary_kind)throw new Error('Pilih rekening Piutang Dagang atau Hutang Dagang yang valid.');if(filter.selectedKind&&filter.selectedKind!==subsidiary_kind)throw new Error(`Rekening yang dipilih bukan jenis ${filter.selectedKind}.`);const ledger=accountingLedger(accountCode,start,end,limit,offset);return {...ledger,kind:subsidiary_kind,account_code:accountCode,requires_account:false,totals:ledger.totals||{debit:0,credit:0}};};
 function accountingAdjustedTrialBalance(start='',end=''){const rows=db.prepare(`SELECT a.account_code,a.account_name,a.account_type,coalesce(SUM(l.debit),0) debit,coalesce(SUM(l.credit),0) credit FROM accounting_journal_entries j JOIN accounting_journal_lines l ON l.journal_id=j.id JOIN accounting_accounts a ON a.account_code=l.account_code WHERE trim(a.account_type)<>'' AND (lower(j.transaction_type) LIKE '%penyesuaian%' OR lower(j.transaction_type) LIKE '%adjust%' OR lower(j.voucher_number) LIKE '%akp%' OR lower(j.voucher_number) LIKE '%adjust%') AND (?='' OR j.transaction_date>=?) AND (?='' OR j.transaction_date<=?) GROUP BY a.account_code ORDER BY a.account_code`).all(start,start,end,end).map(row=>({...row,debit:Number(row.debit),credit:Number(row.credit)}));const totals=rows.reduce((sum,row)=>({debit:sum.debit+row.debit,credit:sum.credit+row.credit}),{debit:0,credit:0});return {start,end,accounts:rows,totals,balanced:Math.abs(totals.debit-totals.credit)<0.0001};}
+// Pengaturan opsional Laporan HPP per database akuntansi (settings 'accounting_hpp_layout'):
+// {"inventory_accounts":["01.03.00.00.00.0000",...],"group_by_section":true}. Tanpa pengaturan → null (perilaku bawaan).
+function accountingHppLayout(){
+  let value;try{value=db.prepare("SELECT value FROM settings WHERE key='accounting_hpp_layout'").get()?.value;}catch{return null;}
+  if(!value)return null;
+  try{const parsed=JSON.parse(value),codes=Array.isArray(parsed?.inventory_accounts)?parsed.inventory_accounts.map(code=>String(code||'').trim()).filter(Boolean):[];return codes.length?{inventory_accounts:[...new Set(codes)],group_by_section:parsed.group_by_section===true}:null;}catch{return null;}
+}
 function accountingHpp(start='',end=''){
   const endDate=String(end||start||'').slice(0,10),startDate=String(start||endDate).slice(0,10);
   if(!/^\d{4}-\d{2}-\d{2}$/.test(startDate)||!/^\d{4}-\d{2}-\d{2}$/.test(endDate))return {start,end,rows:[],totals:{previous:0,current:0,ytd:0}};
   const year=startDate.slice(0,4),yearStart=`${year}-01-01`,dateBefore=value=>{const date=new Date(`${value}T12:00:00Z`);date.setUTCDate(date.getUTCDate()-1);return date.toISOString().slice(0,10);},shiftMonthStart=(value,shift)=>{const [valueYear,valueMonth]=String(value).slice(0,7).split('-').map(Number),date=new Date(Date.UTC(valueYear,valueMonth-1+shift,1));return date.toISOString().slice(0,10);},priorEnd=dateBefore(startDate),priorPeriodStart=shiftMonthStart(startDate,-1),beforePriorPeriodEnd=dateBefore(priorPeriodStart),hasPriorPeriod=startDate!==yearStart;
   const accounts=db.prepare('SELECT account_code,account_name,parent_code,is_group FROM accounting_accounts ORDER BY account_code').all(),byCode=new Map(accounts.map(row=>[row.account_code,row]));
+  // Rekening persediaan HPP: bawaan dicari berdasarkan nama (Cahaya). Database akuntansi boleh menyimpan
+  // daftar kode sendiri di settings 'accounting_hpp_layout' (mis. Accounting Lite 2/ADI); tanpa pengaturan
+  // itu perhitungan sama persis dengan sebelumnya.
+  const hppLayout=accountingHppLayout(),configuredRoots=hppLayout?hppLayout.inventory_accounts.map(code=>byCode.get(code)).filter(Boolean):null;
   const inventoryRoots=['PERSEDIAAN BARANG JADI','PERSEDIAAN BAHAN PENOLONG'];
   const rootAccounts=configuredRoots||inventoryRoots.map(name=>accounts.find(row=>normalizedAccountName(row.account_name)===name)).filter(Boolean),rootCodes=new Set(rootAccounts.map(row=>row.account_code));
   const inventoryRoot=code=>{let item=byCode.get(code),seen=new Set();while(item&&!seen.has(item.account_code)){seen.add(item.account_code);if(configuredRoots?rootCodes.has(item.account_code):inventoryRoots.includes(normalizedAccountName(item.account_name)))return item;item=byCode.get(item.parent_code);}return null;};
@@ -2037,22 +2048,11 @@ function accountingHpp(start='',end=''){
     // menjadi sumber kebenaran. Hanya SA agregat (tanpa "/" setelah SA) yang
     // dibaca; SA rincian barang seperti 2026/SA_2025/BJ tidak boleh dijumlahkan
     // kembali karena nilainya sudah tercakup pada rekening induk.
-// Pengaturan opsional Laporan HPP per database akuntansi (settings 'accounting_hpp_layout'):
-// {"inventory_accounts":["01.03.00.00.00.0000",...],"group_by_section":true}. Tanpa pengaturan → null (perilaku bawaan).
-function accountingHppLayout(){
-  let value;try{value=db.prepare("SELECT value FROM settings WHERE key='accounting_hpp_layout'").get()?.value;}catch{return null;}
-  if(!value)return null;
-  try{const parsed=JSON.parse(value),codes=Array.isArray(parsed?.inventory_accounts)?parsed.inventory_accounts.map(code=>String(code||'').trim()).filter(Boolean):[];return codes.length?{inventory_accounts:[...new Set(codes)],group_by_section:parsed.group_by_section===true}:null;}catch{return null;}
-}
     const totals=new Map();
     const rows=db.prepare(`SELECT l.account_code,l.debit,l.credit,j.voucher_number
       FROM accounting_journal_entries j JOIN accounting_journal_lines l ON l.journal_id=j.id
       WHERE j.transaction_date=?`).all(yearStart);
     for(const row of rows){
-  // Rekening persediaan HPP: bawaan dicari berdasarkan nama (Cahaya). Database akuntansi boleh menyimpan
-  // daftar kode sendiri di settings 'accounting_hpp_layout' (mis. Accounting Lite 2/ADI); tanpa pengaturan
-  // itu perhitungan sama persis dengan sebelumnya.
-  const hppLayout=accountingHppLayout(),configuredRoots=hppLayout?hppLayout.inventory_accounts.map(code=>byCode.get(code)).filter(Boolean):null;
       if(!isOpeningBalanceVoucher(row.voucher_number)||isOpeningBalanceDetailVoucher(row.voucher_number))continue;
       const root=inventoryRoot(row.account_code);
       if(!root)continue;
