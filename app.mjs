@@ -219,6 +219,16 @@ if (!payrollGroupColumns.includes('monthly_premium')) db.exec('ALTER TABLE payro
 if (!payrollGroupColumns.includes('department_locked')) db.exec('ALTER TABLE payroll_employee_groups ADD COLUMN department_locked INTEGER NOT NULL DEFAULT 0');
 // Transfer dibayar melalui komponen bulanan; tidak memakai upah harian maupun premi.
 db.prepare("UPDATE payroll_employee_groups SET daily_wage=0,monthly_premium=0,updated_at=CURRENT_TIMESTAMP WHERE payment_model='transfer' AND (daily_wage<>0 OR monthly_premium<>0)").run();
+// Tabel riwayat status harus ada sebelum trigger absensi di bawah dibuat: trigger
+// membacanya, dan SQLite menolak UPDATE pada payroll_attendance_logs bila tabel
+// itu belum ada (database baru gagal start).
+db.exec(`CREATE TABLE IF NOT EXISTS payroll_employee_status_history (
+  id INTEGER PRIMARY KEY, employee_id TEXT NOT NULL REFERENCES payroll_employee_groups(employee_id),
+  effective_date TEXT NOT NULL, payment_model TEXT NOT NULL CHECK(payment_model IN ('cash','transfer','keluar')),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE(employee_id,effective_date)
+) STRICT;
+CREATE INDEX IF NOT EXISTS idx_payroll_employee_status_history_employee_date ON payroll_employee_status_history(employee_id,effective_date);`);
 db.exec(`CREATE TRIGGER IF NOT EXISTS enforce_transfer_zero_compensation
 AFTER UPDATE OF payment_model ON payroll_employee_groups
 WHEN NEW.payment_model='transfer'
@@ -281,13 +291,6 @@ CREATE TABLE IF NOT EXISTS payroll_allowance_recipients (
   PRIMARY KEY(allowance_id,employee_id)
 ) STRICT;`);
 db.exec("CREATE TABLE IF NOT EXISTS payroll_settings (setting_key TEXT PRIMARY KEY, setting_value REAL NOT NULL DEFAULT 0) STRICT; INSERT OR IGNORE INTO payroll_settings (setting_key,setting_value) VALUES ('cash_monthly_premium',0); INSERT OR IGNORE INTO payroll_settings (setting_key,setting_value) VALUES ('payroll_cutoff_day',25); INSERT OR IGNORE INTO payroll_settings (setting_key,setting_value) VALUES ('cash_overtime_hourly_rate',0); INSERT OR IGNORE INTO payroll_settings (setting_key,setting_value) VALUES ('cash_overtime_min_minutes',30);");
-db.exec(`CREATE TABLE IF NOT EXISTS payroll_employee_status_history (
-  id INTEGER PRIMARY KEY, employee_id TEXT NOT NULL REFERENCES payroll_employee_groups(employee_id),
-  effective_date TEXT NOT NULL, payment_model TEXT NOT NULL CHECK(payment_model IN ('cash','transfer','keluar')),
-  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  UNIQUE(employee_id,effective_date)
-) STRICT;
-CREATE INDEX IF NOT EXISTS idx_payroll_employee_status_history_employee_date ON payroll_employee_status_history(employee_id,effective_date);`);
 db.exec(`CREATE TABLE IF NOT EXISTS payroll_period_overrides (
   id INTEGER PRIMARY KEY, employee_id TEXT NOT NULL REFERENCES payroll_employee_groups(employee_id),
   period_start TEXT NOT NULL, period_end TEXT NOT NULL,
@@ -305,10 +308,12 @@ const referencePayrollPeriod = [
   ['133',6,90000,0], ['130',6,90000,0], ['128',6,90000,0], ['145',6,90000,0],
   ['16',5,95000,0], ['157',6,80000,0], ['155',6,80000,0], ['159',2,80000,0]
 ];
-const saveReferencePayrollPeriod = db.prepare("INSERT INTO payroll_period_overrides (employee_id,period_start,period_end,attendance_actual,daily_wage,deduction,notes) VALUES (?, '2026-07-26', '2026-08-01', ?, ?, ?, 'Koreksi berdasarkan rekap pembayaran') ON CONFLICT(employee_id,period_start,period_end) DO NOTHING");
+// Hanya untuk karyawan yang sudah ada: pada database baru (instalasi bersih) karyawan
+// ini belum ada sehingga koreksi dilewati, bukan menggagalkan start (FOREIGN KEY).
+const saveReferencePayrollPeriod = db.prepare("INSERT INTO payroll_period_overrides (employee_id,period_start,period_end,attendance_actual,daily_wage,deduction,notes) SELECT ?, '2026-07-26', '2026-08-01', ?, ?, ?, 'Koreksi berdasarkan rekap pembayaran' WHERE EXISTS(SELECT 1 FROM payroll_employee_groups WHERE employee_id=?) ON CONFLICT(employee_id,period_start,period_end) DO NOTHING");
 db.exec('BEGIN');
 try {
-  for (const [employeeId,attendance,dailyWage,deduction] of referencePayrollPeriod) saveReferencePayrollPeriod.run(employeeId,attendance,dailyWage,deduction);
+  for (const [employeeId,attendance,dailyWage,deduction] of referencePayrollPeriod) saveReferencePayrollPeriod.run(employeeId,attendance,dailyWage,deduction,employeeId);
   db.prepare("UPDATE payroll_employee_groups SET employee_name='Syifa',updated_at=CURRENT_TIMESTAMP WHERE employee_id='157' AND employee_name='Syiva'").run();
   db.exec('COMMIT');
 } catch (error) { db.exec('ROLLBACK'); throw error; }
