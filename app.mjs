@@ -2413,9 +2413,11 @@ function normalizePibLines(input){
   if(!Number.isFinite(defaultRate)||defaultRate<=0)throw new Error('Kurs PIB wajib lebih dari nol.');
   if(!Number.isFinite(dutyRate)||dutyRate<0||!Number.isFinite(ppnbmRate)||ppnbmRate<0)throw new Error('Tarif BM atau PPnBM tidak valid.');
   const lines=(Array.isArray(input?.lines)?input.lines:[]).map(raw=>{
-    const item=inventoryItem(raw.item_code),quantity=Number(raw.quantity||0),unitPrice=Number(raw.unit_price_foreign||0),lineRate=Number(raw.exchange_rate||defaultRate),lineDuty=Number(raw.customs_duty_rate??dutyRate),linePpnbm=Number(raw.ppnbm_rate??ppnbmRate);
-    if(!Number.isFinite(quantity)||quantity<=0||!Number.isFinite(unitPrice)||unitPrice<=0||!Number.isFinite(lineRate)||lineRate<=0||!Number.isFinite(lineDuty)||lineDuty<0||!Number.isFinite(linePpnbm)||linePpnbm<0)throw new Error(`Rincian PIB untuk ${item.item_code} tidak valid.`);
-    const foreignAmount=quantity*unitPrice,importAmount=foreignAmount*lineRate,duty=importAmount*lineDuty/100,ppnbm=importAmount*linePpnbm/100,landed=importAmount+duty+ppnbm;
+    // Form PIB mengisi Nilai valas (total); Harga/pcs = Nilai valas / Jumlah dan
+    // Rupiah = Nilai valas x Kurs. Input lama yang hanya mengirim harga satuan tetap diterima.
+    const item=inventoryItem(raw.item_code),quantity=Number(raw.quantity||0),rawForeign=Number(raw.foreign_amount||0),unitPrice=rawForeign>0&&quantity>0?rawForeign/quantity:Number(raw.unit_price_foreign||0),lineRate=Number(raw.exchange_rate||defaultRate),lineDuty=Number(raw.customs_duty_rate??dutyRate),linePpnbm=Number(raw.ppnbm_rate??ppnbmRate);
+    if(!Number.isFinite(quantity)||quantity<=0||!Number.isFinite(unitPrice)||unitPrice<=0||!Number.isFinite(lineRate)||lineRate<=0||!Number.isFinite(lineDuty)||lineDuty<0||!Number.isFinite(linePpnbm)||linePpnbm<0)throw new Error(`Rincian PIB untuk ${item.item_code} tidak valid: isi Jumlah dan Nilai valas lebih dari nol.`);
+    const foreignAmount=rawForeign>0?rawForeign:quantity*unitPrice,importAmount=foreignAmount*lineRate,duty=importAmount*lineDuty/100,ppnbm=importAmount*linePpnbm/100,landed=importAmount+duty+ppnbm;
     return {item,quantity,unit_name:String(raw.unit_name||'').trim().slice(0,30),currency_code:String(raw.currency_code||currency).trim().slice(0,12)||currency,unit_price_foreign:unitPrice,exchange_rate:lineRate,foreign_amount:foreignAmount,import_amount:importAmount,customs_duty_rate:lineDuty,customs_duty_amount:duty,ppnbm_rate:linePpnbm,ppnbm_amount:ppnbm,landed_amount:landed,landed_unit_cost:landed/quantity};
   });
   if(!lines.length)throw new Error('Tambahkan setidaknya satu barang pada Cek List PIB.');return lines;
