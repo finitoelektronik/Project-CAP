@@ -1,7 +1,7 @@
 {
   "id": "accounting_lite",
   "title": "Cahaya Accounting",
-  "version": "1.9.0",
+  "version": "1.9.1",
   "permission": "accounting_lite",
   "description": "Accounting Lite: rekening, jurnal, stok FIFO, laporan keuangan, tutup buku, Cek List PIB, dan Invoicing. Aset tampilan tinggal di modules/accounting_lite/public/; backend utama masih di app.mjs (/api/accounting-lite/*). server.mjs menyediakan cadangan & pemulihan database per tahun (/api/modules/accounting_lite/*): skrip SQL Server 2008 berstruktur akuntansi.mdf atau berkas SQLite untuk aplikasi ini.",
   "frontend": { "scripts": [], "styles": [] }
