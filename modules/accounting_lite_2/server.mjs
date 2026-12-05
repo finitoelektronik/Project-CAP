@@ -31,6 +31,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, renameSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { sqlName, sqlServerType, sqlValue, encodeScript, decodeScript, parseInsertScript } from './tsql.mjs';
 import { buildLegacyScript, legacyToCapTables, isLegacyTables } from './legacy.mjs';
 
@@ -647,7 +648,7 @@ export function planFullRestore(db, buffer, { tempDir }) {
 function moveIfExists(from, to) { if (existsSync(from)) renameSync(from, to); }
 
 // Mengganti berkas database modul. `state` = { db, folder } yang sedang dipakai; mengembalikan state baru.
-export function applyFullRestore(state, buffer, { ctx, user, tempDir }) {
+export function applyFullRestore(state, buffer, { ctx, user, tempDir, extraSettings = {} }) {
   const staged = stageUploadedDatabase(buffer, tempDir);
   const folder = state.folder, target = join(folder, DATABASE_FILE), backups = join(folder, 'accounting-backups');
   if (!existsSync(backups)) mkdirSync(backups, { recursive: true });
@@ -667,6 +668,7 @@ export function applyFullRestore(state, buffer, { ctx, user, tempDir }) {
       source.exec('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT');
       source.prepare('INSERT OR IGNORE INTO settings (key,value) VALUES (?,?)').run(SEED_KEY, JSON.stringify({ applied_at: new Date().toISOString(), note: 'pulih-lengkap' }));
       source.prepare('INSERT OR REPLACE INTO settings (key,value) VALUES (?,?)').run('accounting_lite_2_full_restore_last', JSON.stringify({ restored_at: new Date().toISOString(), by: user?.username || '', snapshot }));
+      for (const [key, value] of Object.entries(extraSettings)) source.prepare('INSERT OR REPLACE INTO settings (key,value) VALUES (?,?)').run(key, String(value));
       source.exec(`VACUUM INTO ${sqlString(incoming)}`);
     } finally { source.close(); }
   } finally {
@@ -693,12 +695,44 @@ export function applyFullRestore(state, buffer, { ctx, user, tempDir }) {
   }
 }
 
+// ---------- Pindah data ADI lewat paket (sekali jalan, tercatat) ----------
+//
+// Paket khusus "PINDAH-DATA-ADI" membawa transfer/adi-accounting-lite-2.db (pengecualian satu kali atas izin
+// pemilik aplikasi; paket update biasa tidak pernah membawa database). Saat modul dimuat, berkas itu dipasang
+// SEKALI dengan cara yang sama seperti "Pulihkan database lengkap" (database lama disalin ke accounting-backups/),
+// lalu dicatat di data/accounting-lite-2/<TRANSFER_KEY>.done dan di settings database baru, dan berkas bawaan
+// dihapus dari folder modul. Tanpa berkas bawaan, atau bila catatan sudah ada, tidak ada yang dilakukan.
+const TRANSFER_KEY = 'accounting_lite_2_adi_transfer_v1';
+const TRANSFER_FILE = fileURLToPath(new URL('./transfer/adi-accounting-lite-2.db', import.meta.url));
+
+export function applyBundledTransferOnce(ctx, state, { transferFile = TRANSFER_FILE } = {}) {
+  if (!existsSync(transferFile)) return state;
+  const marker = join(state.folder, `${TRANSFER_KEY}.done`);
+  const recorded = existsSync(marker) || Boolean(state.db.prepare('SELECT 1 FROM main.settings WHERE key=?').get(TRANSFER_KEY));
+  const removeBundle = () => { try { rmSync(transferFile, { force: true }); } catch (error) { ctx.log?.(`berkas pindah data tidak dapat dihapus: ${error.message}`); } };
+  if (recorded) { removeBundle(); return state; }
+  const tempDir = join(state.folder, 'accounting-backups', 'tmp');
+  const result = applyFullRestore(state, readFileSync(transferFile), {
+    ctx, user: { username: 'paket-pindah-data' }, tempDir,
+    extraSettings: { [TRANSFER_KEY]: JSON.stringify({ applied_at: new Date().toISOString(), source: 'paket CAP-Accounting-Lite-2 PINDAH-DATA-ADI' }) },
+  });
+  writeFileSync(marker, JSON.stringify({ applied_at: new Date().toISOString(), snapshot: result.snapshot, summary: result.summary }, null, 2));
+  removeBundle();
+  ctx.log?.(`pindah data ADI dipasang: ${result.summary.accounts} rekening, ${result.summary.journal_lines} baris jurnal; salinan database lama: ${result.snapshot}`);
+  return result.state;
+}
+
 // ---------- Registrasi modul ----------
 
 export async function register(ctx) {
   const { json, readBuffer } = ctx;
   let state = openModuleDatabase(ctx);
   const { folder } = state;
+  try { state = applyBundledTransferOnce(ctx, state); }
+  catch (error) {
+    if (error.restoredState) state = error.restoredState;
+    ctx.log(`pindah data ADI gagal, database lama tetap dipakai: ${error.message}`);
+  }
   // Inti memakai layanan ini untuk menjalankan rute /api/accounting-lite-2/* terhadap database modul.
   // Selalu membaca state terbaru karena "Pulihkan database lengkap" dapat mengganti berkas database.
   ctx.services.provide('database', () => state.db);

@@ -1,0 +1,3 @@
+# Berkas pindah data (database) hanya dibawa paket khusus PINDAH-DATA-ADI; tidak pernah masuk git.
+*
+!.gitignore
