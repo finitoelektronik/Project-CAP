@@ -1,8 +1,8 @@
 {
   "id": "accounting_lite_2",
   "title": "Accounting Lite 2",
-  "version": "1.0.0",
+  "version": "1.0.3",
   "permission": "accounting_lite_2",
-  "description": "Accounting Lite 2: fungsi sama persis dengan Accounting Lite (rekening, jurnal, stok FIFO, laporan keuangan, tutup buku, Cek List PIB, Invoicing, cadangan & pemulihan) pada database terpisah data/accounting-lite-2/accounting-lite-2.db. Saat pertama dibuat, pengaturan dan daftar rekening disalin dari Accounting Lite; transaksi dan master data kosong. Rute /api/accounting-lite-2/* dilayani app.mjs dengan kode Accounting Lite yang sama; server.mjs membuat database dan menyediakan /api/modules/accounting_lite_2/*. Tampilan berjalan dalam bingkai terpisah (public/index.html) agar tidak bercampur dengan Accounting Lite.",
+  "description": "Accounting Lite 2: fungsi sama persis dengan Accounting Lite (rekening, jurnal, stok FIFO, laporan keuangan, tutup buku, Cek List PIB, Invoicing, cadangan & pemulihan per tahun, pulihkan database lengkap) pada database terpisah data/accounting-lite-2/accounting-lite-2.db. Saat pertama dibuat, pengaturan dan daftar rekening disalin dari Accounting Lite; transaksi dan master data kosong. Rute /api/accounting-lite-2/* dilayani app.mjs dengan kode Accounting Lite yang sama; server.mjs membuat database dan menyediakan /api/modules/accounting_lite_2/*. Tampilan berjalan dalam bingkai terpisah (public/index.html) agar tidak bercampur dengan Accounting Lite.",
   "frontend": { "scripts": [], "styles": [] }
 }

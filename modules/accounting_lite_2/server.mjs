@@ -28,7 +28,7 @@
 // Dari format SQL Server 2008 hanya jurnal dan transaksi barang lama yang diganti; dokumen stok,
 // FIFO, invoice, dan PIB CAP tidak tersentuh. Kode rekening tidak pernah dikonversi.
 // Sebelum mengubah data, salinan lengkap database dibuat di data/accounting-lite-2/accounting-backups/.
-import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, renameSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { sqlName, sqlServerType, sqlValue, encodeScript, decodeScript, parseInsertScript } from './tsql.mjs';
@@ -584,13 +584,124 @@ export function openModuleDatabase({ DATA, log = () => {} }) {
   }
 }
 
+// ---------- Pulihkan database lengkap ----------
+//
+// Mengganti SELURUH database modul (rekening, jurnal, pemetaan laporan, pengaturan) dengan berkas database
+// Accounting Lite 2 lain, misalnya hasil konversi di komputer lain. Berbeda dengan pemulihan per tahun yang
+// hanya menambah data master yang belum ada. app.db tidak disentuh: berkas yang memuat tabel inti ditolak.
+// Database lama disalin utuh ke accounting-backups/ sebelum diganti.
+export const FULL_RESTORE_CONFIRM = 'GANTI-DATABASE';
+const REQUIRED_TABLES = ['accounting_accounts', 'accounting_journal_entries', 'accounting_journal_lines', 'settings'];
+const CORE_TABLES = ['app_users', 'app_sessions', 'uploads', 'order_lines'];
+
+export function summarizeModuleDatabase(db, schema = 'main') {
+  const has = name => Boolean(db.prepare(`SELECT 1 FROM ${schema}.sqlite_master WHERE type='table' AND name=?`).get(name));
+  const one = (sql, fallback = null) => { try { return db.prepare(sql).get(); } catch { return fallback; } };
+  return {
+    accounts: has('accounting_accounts') ? Number(db.prepare(`SELECT COUNT(*) n FROM ${schema}.accounting_accounts`).get().n) : 0,
+    journals_per_year: has('accounting_journal_entries') ? Object.fromEntries(db.prepare(`SELECT substr(transaction_date,1,4) y, COUNT(*) n FROM ${schema}.accounting_journal_entries WHERE transaction_date GLOB '[0-9][0-9][0-9][0-9]*' GROUP BY 1 ORDER BY 1`).all().map(row => [row.y, Number(row.n)])) : {},
+    journal_lines: has('accounting_journal_lines') ? Number(db.prepare(`SELECT COUNT(*) n FROM ${schema}.accounting_journal_lines`).get().n) : 0,
+    app_name: has('settings') ? (one(`SELECT value FROM ${schema}.settings WHERE key='accounting_module_name'`)?.value || '') : '',
+    code_format: has('accounting_account_code_settings') ? (one(`SELECT segment_lengths FROM ${schema}.accounting_account_code_settings WHERE id=1`)?.segment_lengths || '') : '',
+    migrations: has('settings') ? db.prepare(`SELECT key FROM ${schema}.settings WHERE key LIKE 'accounting_lite_2_%' ORDER BY key`).all().map(row => row.key) : [],
+  };
+}
+
+// Menyimpan berkas unggahan ke folder sementara dan memeriksanya; mengembalikan path berkas sementara.
+function stageUploadedDatabase(buffer, tempDir) {
+  if (!buffer || !buffer.length) throw new Error('Berkas database kosong.');
+  if (!isSqliteFile(buffer)) throw new Error('Berkas bukan database SQLite. Pilih berkas accounting-lite-2.db.');
+  if (!existsSync(tempDir)) mkdirSync(tempDir, { recursive: true });
+  const file = join(tempDir, `pulih-lengkap-${process.pid}-${Date.now()}.db`);
+  writeFileSync(file, buffer);
+  let source;
+  try {
+    source = new DatabaseSync(file, { readOnly: true });
+    if (Object.values(source.prepare('PRAGMA quick_check').get() || {})[0] !== 'ok') throw new Error('Berkas database rusak (quick_check gagal).');
+    const tables = new Set(source.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(row => row.name));
+    const core = CORE_TABLES.filter(name => tables.has(name));
+    if (core.length) throw new Error(`Berkas ini berisi tabel inti CAP (${core.join(', ')}), jadi bukan database Accounting Lite 2. Database utama tidak boleh dipakai di sini.`);
+    const missing = REQUIRED_TABLES.filter(name => !tables.has(name));
+    if (missing.length) throw new Error(`Berkas bukan database Accounting Lite 2: tabel ${missing.join(', ')} tidak ada.`);
+    return { file, summary: summarizeModuleDatabase(source) };
+  } catch (error) {
+    try { source?.close(); } catch {}
+    try { rmSync(file, { force: true }); } catch {}
+    if (/file is not a database|malformed/i.test(error.message)) throw new Error('Berkas bukan database SQLite yang valid.');
+    throw error;
+  } finally {
+    try { source?.close(); } catch {}
+  }
+}
+
+export function planFullRestore(db, buffer, { tempDir }) {
+  const staged = stageUploadedDatabase(buffer, tempDir);
+  try { rmSync(staged.file, { force: true }); } catch {}
+  const current = summarizeModuleDatabase(db), file = staged.summary, warnings = [];
+  if (!file.accounts) warnings.push('Berkas tidak memiliki rekening.');
+  if (!Object.keys(file.journals_per_year).length) warnings.push('Berkas tidak memiliki jurnal.');
+  if (current.journal_lines) warnings.push(`Seluruh data Accounting Lite 2 di server (${current.accounts} rekening, ${current.journal_lines} baris jurnal) akan diganti isi berkas. Salinan database lama dibuat otomatis.`);
+  return { current, file, warnings, confirm_text: FULL_RESTORE_CONFIRM };
+}
+
+function moveIfExists(from, to) { if (existsSync(from)) renameSync(from, to); }
+
+// Mengganti berkas database modul. `state` = { db, folder } yang sedang dipakai; mengembalikan state baru.
+export function applyFullRestore(state, buffer, { ctx, user, tempDir }) {
+  const staged = stageUploadedDatabase(buffer, tempDir);
+  const folder = state.folder, target = join(folder, DATABASE_FILE), backups = join(folder, 'accounting-backups');
+  if (!existsSync(backups)) mkdirSync(backups, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-'), who = String(user?.username || 'user').replace(/[^A-Za-z0-9_-]/g, '');
+  const snapshot = join(backups, `sebelum-pulih-lengkap-${stamp}-${who}.db`);
+  const incoming = join(folder, `${DATABASE_FILE}.incoming`);
+  try {
+    // 1. Salinan utuh database lama (konsisten, tanpa -wal).
+    state.db.exec(`VACUUM INTO ${sqlString(snapshot)}`);
+    if (!existsSync(snapshot)) throw new Error('Salinan database lama gagal dibuat.');
+    // 2. Berkas baru ditulis ulang sebagai satu berkas mandiri; penanda seed dipastikan ada agar pengaturan
+    //    Accounting Lite tidak disalin lagi ke tabel yang kosong saat modul dibuka.
+    rmSync(incoming, { force: true });
+    const source = new DatabaseSync(staged.file);
+    try {
+      source.exec('PRAGMA journal_mode=DELETE');
+      source.exec('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT');
+      source.prepare('INSERT OR IGNORE INTO settings (key,value) VALUES (?,?)').run(SEED_KEY, JSON.stringify({ applied_at: new Date().toISOString(), note: 'pulih-lengkap' }));
+      source.prepare('INSERT OR REPLACE INTO settings (key,value) VALUES (?,?)').run('accounting_lite_2_full_restore_last', JSON.stringify({ restored_at: new Date().toISOString(), by: user?.username || '', snapshot }));
+      source.exec(`VACUUM INTO ${sqlString(incoming)}`);
+    } finally { source.close(); }
+  } finally {
+    try { rmSync(staged.file, { force: true }); } catch {}
+  }
+  // 3. Tukar berkas: tutup database lama, pindahkan ke accounting-backups/, pasang berkas baru, buka ulang.
+  const replaced = join(backups, `diganti-${stamp}.db`);
+  state.db.close();
+  try {
+    moveIfExists(target, replaced);
+    moveIfExists(`${target}-wal`, `${replaced}-wal`);
+    moveIfExists(`${target}-shm`, `${replaced}-shm`);
+    renameSync(incoming, target);
+    const next = openModuleDatabase(ctx);
+    return { state: next, snapshot, summary: summarizeModuleDatabase(next.db) };
+  } catch (error) {
+    // Kembalikan berkas lama bila berkas baru tidak dapat dipasang/dibuka.
+    try { if (existsSync(target)) rmSync(target, { force: true }); } catch {}
+    try { moveIfExists(replaced, target); moveIfExists(`${replaced}-wal`, `${target}-wal`); moveIfExists(`${replaced}-shm`, `${target}-shm`); } catch {}
+    const previous = openModuleDatabase(ctx);
+    error.restoredState = previous;
+    error.message = `${error.message} Database lama dipakai kembali; tidak ada data yang berubah.`;
+    throw error;
+  }
+}
+
 // ---------- Registrasi modul ----------
 
 export async function register(ctx) {
   const { json, readBuffer } = ctx;
-  const { db, folder } = openModuleDatabase(ctx);
+  let state = openModuleDatabase(ctx);
+  const { folder } = state;
   // Inti memakai layanan ini untuk menjalankan rute /api/accounting-lite-2/* terhadap database modul.
-  ctx.services.provide('database', () => db);
+  // Selalu membaca state terbaru karena "Pulihkan database lengkap" dapat mengganti berkas database.
+  ctx.services.provide('database', () => state.db);
   const isMaster = user => user?.role === 'master';
   const tempDir = join(folder, 'accounting-backups', 'tmp');
   const send = (res, backup, type) => {
@@ -599,6 +710,23 @@ export async function register(ctx) {
   };
   return {
     async routes({ req, res, url, user, path }) {
+      if ((path === '/restore-full/preview' || path === '/restore-full/apply') && req.method === 'POST') {
+        if (!isMaster(user)) { json(res, 403, { error: 'Pemulihan database hanya dapat dilakukan akun master.' }); return true; }
+        if (path === '/restore-full/apply' && url.searchParams.get('confirm') !== FULL_RESTORE_CONFIRM) { json(res, 400, { error: `Ketik ${FULL_RESTORE_CONFIRM} untuk menyetujui penggantian database.` }); return true; }
+        const buffer = await readBuffer(req, 200 * 1024 * 1024);
+        if (path === '/restore-full/preview') { json(res, 200, planFullRestore(state.db, buffer, { tempDir })); return true; }
+        try {
+          const result = applyFullRestore(state, buffer, { ctx, user, tempDir });
+          state = result.state;
+          ctx.log(`pulih database lengkap oleh ${user?.username || '-'}; salinan database lama: ${result.snapshot}`);
+          json(res, 200, { snapshot: result.snapshot, summary: result.summary });
+        } catch (error) {
+          if (error.restoredState) state = error.restoredState;
+          throw error;
+        }
+        return true;
+      }
+      const db = state.db;
       if (path === '/backup/years' && req.method === 'GET') {
         json(res, 200, { years: availableYears(db), can_restore: isMaster(user), formats: [{ id: 'sql2008', label: 'SQL Server 2008 (struktur akuntansi.mdf)' }, { id: 'sqlite', label: 'SQLite (aplikasi CAP, lengkap)' }] });
         return true;
