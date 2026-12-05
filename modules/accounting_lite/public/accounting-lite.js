@@ -173,7 +173,7 @@ const ledgerViewWithFloatingAccountPanel=ledgerView;
 ledgerView=async function(){await ledgerViewWithFloatingAccountPanel();q('#alContent .al-grid > aside.al-card')?.classList.add('al-ledger-account-panel');};
 managementDetail=function(kind,row){
   const item=kind==='item',accountLabel=code=>{const account=accounts.find(candidate=>candidate.account_code===code);return code?`${code}${account?` — ${account.account_name}`:''}`:'—';};
-  return item?`<div class="al-card"><div class="al-actions"><div><span class="al-badge manual">MASTER BARANG TERHUBUNG</span><h2>${esc(row.item_code)} · ${esc(row.item_name)}</h2><p class="al-sub">Jenis: ${esc(row.item_type||'—')} · Kode tetap agar relasi transaksi terjaga.</p></div><button class="al-btn" data-edit-selected>Edit Barang</button></div><div class="al-form-grid"><label>Kode rekening debit pembelian<input readonly value="${esc(accountLabel(row.debit_purchase_code))}"></label><label>Kode rekening kredit pembelian<input readonly value="${esc(accountLabel(row.credit_purchase_code))}"></label><label>Kode rekening debit penjualan<input readonly value="${esc(accountLabel(row.debit_sales_code))}"></label><label>Kode rekening kredit penjualan<input readonly value="${esc(accountLabel(row.credit_sales_code))}"></label><label class="wide">Keterangan<textarea readonly>${esc(row.description||'—')}</textarea></label></div></div>`:`<div class="al-card"><div class="al-actions"><div><span class="al-badge manual">MASTER SUPPLIER TERHUBUNG</span><h2>${esc(row.supplier_code)} · ${esc(row.supplier_name)}</h2><p class="al-sub">Asal: ${esc(row.origin||'—')} · Kode tetap agar relasi transaksi terjaga.</p></div><button class="al-btn" data-edit-selected>Edit Supplier</button></div><div class="al-form-grid"><label class="wide">Alamat<textarea readonly>${esc(row.address||'—')}</textarea></label><label class="wide">Keterangan<textarea readonly>${esc(row.description||'—')}</textarea></label></div></div>`;
+  return item?`<div class="al-card"><div class="al-actions"><div><span class="al-badge manual">MASTER BARANG TERHUBUNG</span><h2>${esc(row.item_code)} · ${esc(row.item_name)}</h2><p class="al-sub">Jenis: ${esc(row.item_type||'—')} · Kode tetap agar relasi transaksi terjaga.</p></div><button class="al-btn" data-edit-selected>Edit Barang</button></div><div class="al-form-grid"><label>Kode rekening debit pembelian<input readonly value="${esc(accountLabel(row.debit_purchase_code))}"></label><label>Kode rekening kredit pembelian<input readonly value="${esc(accountLabel(row.credit_purchase_code))}"></label><label>Kode rekening debit penjualan<input readonly value="${esc(accountLabel(row.debit_sales_code))}"></label><label>Kode rekening kredit penjualan<input readonly value="${esc(accountLabel(row.credit_sales_code))}"></label><label class="wide">Keterangan<textarea readonly>${esc(row.description||'—')}</textarea></label></div></div>`:`<div class="al-card"><div class="al-actions"><div><span class="al-badge manual">MASTER SUPPLIER TERHUBUNG</span><h2>${esc(row.supplier_code)} · ${esc(row.supplier_name)}</h2><p class="al-sub">Asal: ${esc(row.origin||'—')} · Kode tetap agar relasi transaksi terjaga.</p></div><button class="al-btn" data-edit-selected>Edit Supplier</button></div><div class="al-form-grid"><label class="wide">Rekening Hutang supplier (dipakai Cek List PIB)<input readonly value="${esc(row.payable_account_code?accountLabel(row.payable_account_code):'— Belum dipetakan —')}"></label><label class="wide">Alamat<textarea readonly>${esc(row.address||'—')}</textarea></label><label class="wide">Keterangan<textarea readonly>${esc(row.description||'—')}</textarea></label></div></div>`;
 };
 const journalModalWithQuickClose=journalModal;
 journalModal=async function(journal=null){
@@ -1023,6 +1023,19 @@ journalModal=async function(journal=null){
 // Form "+ Transaksi Stok" dan edit stok mengikuti aturan yang sama: rekening debit
 // dan kredit dari Manajemen Barang, tanpa rekening lawan. Dokumen lama yang memang
 // memakai rekening lawan tetap menampilkannya saat diedit.
+// Manajemen Supplier: rekening Hutang supplier bisa diisi/diubah di form supplier.
+// Rekening ini yang dipakai Cek List PIB (sisi Hutang supplier di jurnal HI).
+const managementModalWithSupplierPayable=managementModal;
+managementModal=function(kind,row=null){
+  const result=managementModalWithSupplierPayable(kind,row);
+  if(kind==='item')return result;
+  const dialog=qa('.al-modal-bg').at(-1),form=dialog&&q('[data-management-form]',dialog),grid=form&&q('.al-form-grid',form);
+  if(!grid||q('[name="payable_account_code"]',grid))return result;
+  grid.insertAdjacentHTML('beforeend',`<label class="wide">Rekening Hutang supplier (dipakai Cek List PIB)${accountSearchField('payable_account_code',row?.payable_account_code||'',true)}<small class="al-sub">Pilih rekening hutang posting milik supplier ini. Kosongkan untuk menghapus pemetaan.</small></label>`);
+  wireNamedAccountPicker(q('[data-named-account-picker]',grid));
+  form.addEventListener('submit',()=>{pibSettingsCache=null;},true);
+  return result;
+};
 const inventoryModalWithCounterField=inventoryModal;
 inventoryModal=async function(){
   const modalCount=qa('.al-modal-bg').length;
