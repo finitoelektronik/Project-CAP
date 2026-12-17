@@ -697,28 +697,34 @@ export function applyFullRestore(state, buffer, { ctx, user, tempDir, extraSetti
 
 // ---------- Pindah data ADI lewat paket (sekali jalan, tercatat) ----------
 //
-// Paket khusus "PINDAH-DATA-ADI" membawa transfer/adi-accounting-lite-2.db (pengecualian satu kali atas izin
-// pemilik aplikasi; paket update biasa tidak pernah membawa database). Saat modul dimuat, berkas itu dipasang
-// SEKALI dengan cara yang sama seperti "Pulihkan database lengkap" (database lama disalin ke accounting-backups/),
-// lalu dicatat di data/accounting-lite-2/<TRANSFER_KEY>.done dan di settings database baru, dan berkas bawaan
-// dihapus dari folder modul. Tanpa berkas bawaan, atau bila catatan sudah ada, tidak ada yang dilakukan.
-const TRANSFER_KEY = 'accounting_lite_2_adi_transfer_v1';
-const TRANSFER_FILE = fileURLToPath(new URL('./transfer/adi-accounting-lite-2.db', import.meta.url));
+// Paket khusus "PINDAH-DATA-ADI" membawa berkas database di transfer/ (pengecualian atas izin pemilik aplikasi;
+// paket update biasa tidak pernah membawa database). Setiap paket pindah data punya kunci dan nama berkas sendiri
+// (TRANSFERS, terbaru lebih dulu). Saat modul dimuat, hanya berkas TERBARU yang ada yang dipasang, SEKALI, dengan
+// cara yang sama seperti "Pulihkan database lengkap" (database lama disalin ke accounting-backups/), lalu dicatat
+// di data/accounting-lite-2/<kunci>.done dan di settings database baru. Semua berkas bawaan (termasuk yang lebih
+// lama dan tidak dipasang) lalu dihapus dari folder modul. Kunci yang sudah tercatat tidak dipasang ulang, tetapi
+// kunci baru tetap dipasang walaupun paket lama sudah pernah dipasang.
+const TRANSFERS = [
+  { key: 'accounting_lite_2_adi_transfer_v2', file: 'adi-accounting-lite-2-v2.db', label: 'PINDAH-DATA-ADI 1.0.6 (jurnal 2026 per 17-12-2026)' },
+  { key: 'accounting_lite_2_adi_transfer_v1', file: 'adi-accounting-lite-2.db', label: 'PINDAH-DATA-ADI 1.0.5' },
+];
+const TRANSFER_DIR = fileURLToPath(new URL('./transfer/', import.meta.url));
 
-export function applyBundledTransferOnce(ctx, state, { transferFile = TRANSFER_FILE } = {}) {
-  if (!existsSync(transferFile)) return state;
-  const marker = join(state.folder, `${TRANSFER_KEY}.done`);
-  const recorded = existsSync(marker) || Boolean(state.db.prepare('SELECT 1 FROM main.settings WHERE key=?').get(TRANSFER_KEY));
-  const removeBundle = () => { try { rmSync(transferFile, { force: true }); } catch (error) { ctx.log?.(`berkas pindah data tidak dapat dihapus: ${error.message}`); } };
-  if (recorded) { removeBundle(); return state; }
+export function applyBundledTransferOnce(ctx, state, { transferDir = TRANSFER_DIR } = {}) {
+  const present = TRANSFERS.map(item => ({ ...item, path: join(transferDir, item.file) })).filter(item => existsSync(item.path));
+  if (!present.length) return state;
+  const removeBundles = () => { for (const item of present) { try { rmSync(item.path, { force: true }); } catch (error) { ctx.log?.(`berkas pindah data ${item.file} tidak dapat dihapus: ${error.message}`); } } };
+  const recorded = key => existsSync(join(state.folder, `${key}.done`)) || Boolean(state.db.prepare('SELECT 1 FROM main.settings WHERE key=?').get(key));
+  const newest = present[0];
+  if (recorded(newest.key)) { removeBundles(); return state; }
   const tempDir = join(state.folder, 'accounting-backups', 'tmp');
-  const result = applyFullRestore(state, readFileSync(transferFile), {
+  const result = applyFullRestore(state, readFileSync(newest.path), {
     ctx, user: { username: 'paket-pindah-data' }, tempDir,
-    extraSettings: { [TRANSFER_KEY]: JSON.stringify({ applied_at: new Date().toISOString(), source: 'paket CAP-Accounting-Lite-2 PINDAH-DATA-ADI' }) },
+    extraSettings: { [newest.key]: JSON.stringify({ applied_at: new Date().toISOString(), source: `paket CAP-Accounting-Lite-2 ${newest.label}` }) },
   });
-  writeFileSync(marker, JSON.stringify({ applied_at: new Date().toISOString(), snapshot: result.snapshot, summary: result.summary }, null, 2));
-  removeBundle();
-  ctx.log?.(`pindah data ADI dipasang: ${result.summary.accounts} rekening, ${result.summary.journal_lines} baris jurnal; salinan database lama: ${result.snapshot}`);
+  writeFileSync(join(result.state.folder, `${newest.key}.done`), JSON.stringify({ applied_at: new Date().toISOString(), package: newest.label, snapshot: result.snapshot, summary: result.summary }, null, 2));
+  removeBundles();
+  ctx.log?.(`pindah data ADI (${newest.label}) dipasang: ${result.summary.accounts} rekening, ${result.summary.journal_lines} baris jurnal; salinan database lama: ${result.snapshot}`);
   return result.state;
 }
 
