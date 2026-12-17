@@ -803,6 +803,13 @@ if(!accountingPibSettingsColumnNames.includes('import_purchase_account_code'))db
 if(!accountingPibColumnNames.includes('import_purchase_account_code'))db.exec("ALTER TABLE accounting_pib_transactions ADD COLUMN import_purchase_account_code TEXT NOT NULL DEFAULT '05.03.001.002.000.0000'");
 if(!accountingPibColumnNames.includes('supplier_payable_account_code'))db.exec("ALTER TABLE accounting_pib_transactions ADD COLUMN supplier_payable_account_code TEXT NOT NULL DEFAULT ''");
 if(!accountingPibColumnNames.includes('invoice_journal_id'))db.exec('ALTER TABLE accounting_pib_transactions ADD COLUMN invoice_journal_id INTEGER REFERENCES accounting_journal_entries(id)');
+// Freight diinput dalam mata uang PIB (mis. CNY); Rupiah = valas x kurs.
+// NULL = draf lama yang freight-nya tersimpan langsung dalam Rupiah.
+if(!accountingPibColumnNames.includes('freight_foreign_amount'))db.exec('ALTER TABLE accounting_pib_transactions ADD COLUMN freight_foreign_amount REAL');
+if(!accountingPibColumnNames.includes('vat_manual'))db.exec('ALTER TABLE accounting_pib_transactions ADD COLUMN vat_manual INTEGER NOT NULL DEFAULT 0');
+if(!accountingPibColumnNames.includes('pph22_manual'))db.exec('ALTER TABLE accounting_pib_transactions ADD COLUMN pph22_manual INTEGER NOT NULL DEFAULT 0');
+// Jurnal hasil edit di layar Tinjau (JSON). Kosong = jurnal otomatis dari pengaturan.
+if(!accountingPibColumnNames.includes('journal_overrides'))db.exec("ALTER TABLE accounting_pib_transactions ADD COLUMN journal_overrides TEXT NOT NULL DEFAULT ''");
 // Isi hanya pemetaan yang pasti: nama supplier sama persis dengan rekening
 // Hutang posting. Pemetaan yang tidak pasti tetap meminta pilihan pengguna.
 db.exec(`INSERT OR IGNORE INTO accounting_supplier_payable_mappings(supplier_code,payable_account_code,updated_by)
@@ -2127,6 +2134,11 @@ function ensureInventoryExtraLinesTable(){
   // Penanda dokumen stok yang jurnalnya diambil dari rekening Manajemen Barang
   // (tanpa rekening lawan). Dokumen lama, BRM PIB, dan invoice tidak memakainya.
   db.exec("CREATE TABLE IF NOT EXISTS accounting_inventory_document_item_journals (document_id INTEGER PRIMARY KEY, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)");
+  // Jurnal BRM PIB yang diedit di layar Tinjau. Bila ada, baris ini menggantikan
+  // jurnal otomatis dokumen saat FIFO dihitung ulang (nilai persediaan per
+  // rekening tetap divalidasi sama dengan nilai stok).
+  db.exec("CREATE TABLE IF NOT EXISTS accounting_inventory_document_journal_overrides (id INTEGER PRIMARY KEY AUTOINCREMENT, document_id INTEGER NOT NULL, account_code TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', debit REAL NOT NULL DEFAULT 0, credit REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, CHECK ((debit=0)<>(credit=0)))");
+  db.exec('CREATE INDEX IF NOT EXISTS idx_accounting_inventory_journal_overrides_document ON accounting_inventory_document_journal_overrides(document_id)');
   inventoryExtraLinesReady=true;
 }
 function inventoryItemJournal(documentId){ensureInventoryExtraLinesTable();return Boolean(db.prepare('SELECT 1 FROM accounting_inventory_document_item_journals WHERE document_id=?').get(documentId));}
@@ -2201,6 +2213,7 @@ function rebuildOperationalInventoryFifo(){
   const updateJournal=db.prepare('UPDATE accounting_journal_entries SET amount=? WHERE id=?');
   ensureInventoryExtraLinesTable();
   const selectExtraLines=db.prepare('SELECT account_code,description,debit,credit FROM accounting_inventory_document_extra_lines WHERE document_id=? ORDER BY id');
+  const selectOverrideLines=db.prepare('SELECT account_code,description,debit,credit FROM accounting_inventory_document_journal_overrides WHERE document_id=? ORDER BY id');
   const itemJournalDocuments=new Set(db.prepare('SELECT document_id FROM accounting_inventory_document_item_journals').all().map(row=>Number(row.document_id)));
   for(const document of documents.values()){
     if(document.description==='__LEGACY_FIFO_OPENING__')continue;
@@ -2266,7 +2279,15 @@ function rebuildOperationalInventoryFifo(){
     }
     // Baris tambahan dipasang setelah baris otomatis barang, tanpa digabung.
     const extraLines=selectExtraLines.all(document.document_id).map(line=>({account_code:line.account_code,description:line.description,debit:Number(line.debit),credit:Number(line.credit)}));
-    const balanced=[...journalLines.values(),...extraLines],debit=balanced.reduce((sum,line)=>sum+line.debit,0),credit=balanced.reduce((sum,line)=>sum+line.credit,0);
+    const overrideLines=selectOverrideLines.all(document.document_id).map(line=>({account_code:line.account_code,description:line.description,debit:Number(line.debit),credit:Number(line.credit)}));
+    if(overrideLines.length){
+      // Jurnal BRM PIB hasil edit: rekening persediaan harus tetap sama dengan nilai stok.
+      const expected=new Map(),actual=new Map();
+      for(const row of document.lines){const code=resolveInventoryItem(row.item_code).debit_purchase_code;expected.set(code,(expected.get(code)||0)+row.quantity*row.unit_price);}
+      for(const line of overrideLines)if(expected.has(line.account_code))actual.set(line.account_code,(actual.get(line.account_code)||0)+line.debit-line.credit);
+      for(const [code,value] of expected)if(Math.abs(value-(actual.get(code)||0))>=0.01+0.005*document.lines.length)throw new Error(`Jurnal ${document.document_number}: nilai rekening persediaan ${code} tidak sama dengan nilai stok.`);
+    }
+    const balanced=overrideLines.length?overrideLines:[...journalLines.values(),...extraLines],debit=balanced.reduce((sum,line)=>sum+line.debit,0),credit=balanced.reduce((sum,line)=>sum+line.credit,0);
     if(Math.abs(debit-credit)>=0.0001)throw new Error(`Jurnal ${document.document_number} tidak seimbang setelah FIFO dihitung ulang${extraLines.length?' (termasuk baris tambahan)':''}.`);
     deleteJournalLines.run(document.journal_id);
     for(const line of balanced)insertJournalLine.run(document.journal_id,line.account_code,line.description,line.debit,line.credit);
@@ -2431,11 +2452,19 @@ function normalizePibPayload(input){
   const accountKeys=['purchase_account_code','customs_duty_account_code','vat_account_code','pph22_account_code','payment_account_code','freight_debit_account_code','freight_credit_account_code'];
   accountKeys.splice(1,0,'import_purchase_account_code');
   const accounts={};for(const key of accountKeys)accounts[key]=postingAccount(code(key),`Rekening ${key.replace(/_code$/,'').replace(/_/g,' ')}`).account_code;
-  const totalImport=lines.reduce((sum,line)=>sum+line.import_amount,0),totalDuty=lines.reduce((sum,line)=>sum+line.customs_duty_amount,0),totalPpnbm=lines.reduce((sum,line)=>sum+line.ppnbm_amount,0),vatRate=Number(input?.vat_rate??11),pphRate=Number(input?.pph22_rate??2.5),freight=Number(input?.freight_amount||0),vatOverride=String(input?.vat_amount??'').trim(),pphOverride=String(input?.pph22_amount??'').trim();
-  if(!Number.isFinite(vatRate)||vatRate<0||!Number.isFinite(pphRate)||pphRate<0||!Number.isFinite(freight)||freight<0)throw new Error('Tarif atau nilai pungutan PIB tidak valid.');
-  const vat=vatOverride===''?totalImport*vatRate/100:Number(vatOverride),pph=pphOverride===''?totalImport*pphRate/100:Number(pphOverride);
+  const totalImport=lines.reduce((sum,line)=>sum+line.import_amount,0),totalDuty=lines.reduce((sum,line)=>sum+line.customs_duty_amount,0),totalPpnbm=lines.reduce((sum,line)=>sum+line.ppnbm_amount,0),vatRate=Number(input?.vat_rate??11),pphRate=Number(input?.pph22_rate??2.5),vatOverride=String(input?.vat_amount??'').trim(),pphOverride=String(input?.pph22_amount??'').trim();
+  // Nilai valas per barang = nilai pabean (CIF, sudah termasuk freight) sesuai
+  // dokumen PIB. Freight diinput dalam mata uang PIB dan hanya memecah HI menjadi
+  // Pembelian Import (CIF - freight) dan Biaya Freight; Hutang supplier = CIF.
+  // Klien lama yang hanya mengirim freight_amount (Rupiah) tetap diterima.
+  const rate=Number(input?.exchange_rate||0),freightForeignRaw=String(input?.freight_foreign_amount??'').trim(),freightForeign=freightForeignRaw===''?null:Number(freightForeignRaw),freight=freightForeign===null?Number(input?.freight_amount||0):freightForeign*rate;
+  if(!Number.isFinite(vatRate)||vatRate<0||!Number.isFinite(pphRate)||pphRate<0||!Number.isFinite(freight)||freight<0||(freightForeign!==null&&(!Number.isFinite(freightForeign)||freightForeign<0)))throw new Error('Tarif atau nilai pungutan PIB tidak valid.');
+  if(freight-totalImport>0.005)throw new Error('Freight melebihi total nilai pabean (CIF) barang. Nilai valas barang diisi sesuai nilai pabean pada PIB (sudah termasuk freight).');
+  // Dasar PPN & PPh 22 impor = nilai impor (CIF + Bea Masuk). Nominal dapat
+  // diisi manual agar sama persis dengan pembulatan pada dokumen PIB.
+  const taxBase=totalImport+totalDuty,vatManual=vatOverride!=='',pphManual=pphOverride!=='',vat=vatManual?Number(vatOverride):taxBase*vatRate/100,pph=pphManual?Number(pphOverride):taxBase*pphRate/100;
   if(!Number.isFinite(vat)||vat<0||!Number.isFinite(pph)||pph<0)throw new Error('Nilai PPN atau PPh 22 tidak valid.');
-  return {aju_number:aju,invoice_number:String(input?.invoice_number||'').trim().slice(0,100),transaction_date:date,supplier_code:supplier.supplier_code,supplier_name:supplier.supplier_name,supplier_payable_account_code:supplierPayable,currency_code:String(input?.currency_code||'CNY').trim().slice(0,12)||'CNY',exchange_rate:Number(input?.exchange_rate||0),customs_duty_rate:Number(input?.customs_duty_rate||0),ppnbm_rate:Number(input?.ppnbm_rate||0),vat_rate:vatRate,pph22_rate:pphRate,customs_duty_amount:totalDuty,ppnbm_amount:totalPpnbm,vat_amount:vat,pph22_amount:pph,freight_amount:freight,total_import_amount:totalImport,total_inventory_amount:lines.reduce((sum,line)=>sum+line.landed_amount,0),lines,...accounts};
+  return {aju_number:aju,invoice_number:String(input?.invoice_number||'').trim().slice(0,100),transaction_date:date,supplier_code:supplier.supplier_code,supplier_name:supplier.supplier_name,supplier_payable_account_code:supplierPayable,currency_code:String(input?.currency_code||'CNY').trim().slice(0,12)||'CNY',exchange_rate:Number(input?.exchange_rate||0),customs_duty_rate:Number(input?.customs_duty_rate||0),ppnbm_rate:Number(input?.ppnbm_rate||0),vat_rate:vatRate,pph22_rate:pphRate,customs_duty_amount:totalDuty,ppnbm_amount:totalPpnbm,vat_amount:vat,pph22_amount:pph,vat_manual:vatManual?1:0,pph22_manual:pphManual?1:0,freight_amount:freight,freight_foreign_amount:freightForeign,total_import_amount:totalImport,total_inventory_amount:lines.reduce((sum,line)=>sum+line.landed_amount,0),lines,...accounts};
 }
 function pibTransaction(id){
   const pib=db.prepare('SELECT * FROM accounting_pib_transactions WHERE id=?').get(Number(id));if(!pib)throw new Error('Cek List PIB tidak ditemukan.');
@@ -2446,20 +2475,86 @@ function pibTransaction(id){
   if(!pib.import_purchase_account_code)pib.import_purchase_account_code=accountingPibSettings().settings.import_purchase_account_code;
   pib.lines=db.prepare('SELECT * FROM accounting_pib_lines WHERE pib_id=? ORDER BY id').all(pib.id).map(row=>Object.fromEntries(Object.entries(row).map(([key,value])=>[key,typeof value==='number'?Number(value):value])));
   for(const key of ['exchange_rate','customs_duty_rate','ppnbm_rate','vat_rate','pph22_rate','customs_duty_amount','ppnbm_amount','vat_amount','pph22_amount','freight_amount'])pib[key]=Number(pib[key]||0);
+  // Draf lama menyimpan freight langsung dalam Rupiah; tampilkan setaranya dalam valas.
+  pib.freight_legacy_rupiah=pib.freight_foreign_amount===null||pib.freight_foreign_amount===undefined;
+  pib.freight_foreign_amount=pib.freight_legacy_rupiah?(pib.exchange_rate>0?pib.freight_amount/pib.exchange_rate:0):Number(pib.freight_foreign_amount);
+  pib.vat_manual=Number(pib.vat_manual||0);pib.pph22_manual=Number(pib.pph22_manual||0);
   return pib;
 }
-function pibPreviewAccountLine(accountCode,fallbackLabel,debit=0,credit=0){const account=postingAccount(accountCode,fallbackLabel);return {account_code:account.account_code,label:account.account_name||fallbackLabel,debit:Number(debit||0),credit:Number(credit||0)};}
-function pibPreviewJournal(voucher_number,description,lines){const debit_total=lines.reduce((sum,line)=>sum+Number(line.debit||0),0),credit_total=lines.reduce((sum,line)=>sum+Number(line.credit||0),0);return {voucher_number,description,total:debit_total,debit_total,credit_total,balance_difference:debit_total-credit_total,balanced:Math.abs(debit_total-credit_total)<0.005,lines};}
+function pibRound2(value){return Math.round((Number(value)||0)*100)/100;}
+function pibPreviewAccountLine(accountCode,fallbackLabel,debit=0,credit=0,description=''){const account=postingAccount(accountCode,fallbackLabel);return {account_code:account.account_code,label:account.account_name||fallbackLabel,description:description||account.account_name||fallbackLabel,debit:pibRound2(debit),credit:pibRound2(credit)};}
+function pibAccountName(code){const account=db.prepare('SELECT account_name,is_group FROM accounting_accounts WHERE account_code=?').get(String(code||''));return account?String(account.account_name||''):'';}
+function pibStoreExtras(id,payload){db.prepare('UPDATE accounting_pib_transactions SET freight_foreign_amount=?,vat_manual=?,pph22_manual=? WHERE id=?').run(payload.freight_foreign_amount,payload.vat_manual,payload.pph22_manual,Number(id));}
+const PIB_JOURNAL_KEYS=['brm','invoice','payment'],PIB_JOURNAL_LABELS={brm:'BRM',invoice:'Invoice Impor/HI',payment:'Pembayaran PIB'};
+function pibJournalFromLines(voucher,description,lines){return pibPreviewJournal(voucher,description,lines.map(line=>({account_code:String(line.account_code||''),label:pibAccountName(line.account_code)||'Rekening belum valid',description:String(line.description||''),debit:pibRound2(line.debit),credit:pibRound2(line.credit)})));}
+function pibStoredOverrides(pib){try{const value=JSON.parse(String(pib.journal_overrides||''));return value&&typeof value==='object'?value:{};}catch{return {};}}
+// Nilai persediaan BRM per rekening harus sama dengan nilai stok (FIFO) dari rincian PIB.
+function pibCheckBrmInventory(pib,lines){
+  const expected=new Map(),actual=new Map();
+  for(const line of pib.lines){const code=inventoryItem(line.item_code).debit_purchase_code;expected.set(code,(expected.get(code)||0)+pibRound2(line.landed_amount));}
+  for(const line of lines)if(expected.has(line.account_code))actual.set(line.account_code,(actual.get(line.account_code)||0)+Number(line.debit||0)-Number(line.credit||0));
+  for(const [code,value] of expected){const got=actual.get(code)||0;if(Math.abs(value-got)>=0.01)throw new Error(`Jurnal BRM: total rekening persediaan ${code} harus sama dengan nilai stok BRM (${value.toFixed(2)}), sekarang ${got.toFixed(2)}.${lines.some(line=>line.account_code===code&&Number(line.credit||0)>0)?' Rekening persediaan tidak boleh dipakai di sisi Kredit BRM (periksa Pengaturan PIB › Kredit BRM).':''}`);}
+}
+function pibNormalizeJournalInput(raw,fallback,key){
+  const label=PIB_JOURNAL_LABELS[key],lines=(Array.isArray(raw?.lines)?raw.lines:[]).map(line=>({account_code:String(line?.account_code||'').trim(),description:String(line?.description||'').trim().slice(0,500),debit:pibRound2(line?.debit),credit:pibRound2(line?.credit)})).filter(line=>line.account_code||line.debit||line.credit);
+  for(const [index,line] of lines.entries()){
+    const row=`Jurnal ${label} baris ${index+1}`;
+    if(!line.account_code)throw new Error(`${row}: rekening wajib dipilih.`);
+    postingAccount(line.account_code,`${row}: rekening ${line.account_code}`);
+    if(!Number.isFinite(line.debit)||!Number.isFinite(line.credit)||line.debit<0||line.credit<0)throw new Error(`${row}: nilai Debit/Kredit tidak valid.`);
+    if(line.debit>0&&line.credit>0)throw new Error(`${row}: isi Debit atau Kredit saja, tidak keduanya.`);
+    if(!line.debit&&!line.credit)throw new Error(`${row}: nilai Debit atau Kredit wajib diisi.`);
+    if(!line.description)line.description=pibAccountName(line.account_code);
+  }
+  if(lines.length<2)throw new Error(`Jurnal ${label} minimal berisi dua baris.`);
+  const debit=lines.reduce((sum,line)=>sum+line.debit,0),credit=lines.reduce((sum,line)=>sum+line.credit,0);
+  if(Math.abs(debit-credit)>=0.005)throw new Error(`Jurnal ${label} tidak seimbang (selisih ${Math.abs(debit-credit).toFixed(2)}).`);
+  return {voucher_number:String(raw?.voucher_number??fallback.voucher_number).trim().slice(0,100),description:String(raw?.description??fallback.description).trim().slice(0,2000),lines};
+}
+function pibPostedJournal(journalId){
+  if(!journalId)return null;const entry=db.prepare('SELECT voucher_number,description FROM accounting_journal_entries WHERE id=?').get(Number(journalId));if(!entry)return null;
+  return pibJournalFromLines(entry.voucher_number,entry.description,db.prepare('SELECT account_code,description,debit,credit FROM accounting_journal_lines WHERE journal_id=? ORDER BY id').all(Number(journalId)));
+}
 function pibPreview(pib){
-  const brmTotal=pib.lines.reduce((sum,line)=>sum+Number(line.landed_amount||0),0),importTotal=pib.lines.reduce((sum,line)=>sum+Number(line.import_amount||0),0),freight=Number(pib.freight_amount||0),brmLines=pib.lines.map(line=>{const item=inventoryItem(line.item_code);return pibPreviewAccountLine(item.debit_purchase_code,`${line.item_code} — ${line.item_name}`,line.landed_amount,0);});
+  const auto=pibAutoJournals(pib),result={pib,auto,customized:{brm:false,invoice:false,payment:false},warnings:[]};
+  if(pib.status==='posted'){
+    // Tampilkan jurnal yang benar-benar tersimpan (termasuk hasil edit saat tinjau).
+    const posted={brm:pibPostedJournal(pib.brm_journal_id),invoice:pibPostedJournal(pib.invoice_journal_id),payment:pibPostedJournal(pib.pib_journal_id)};
+    for(const key of PIB_JOURNAL_KEYS)result[key]=posted[key]||auto[key];
+    return result;
+  }
+  const overrides=pibStoredOverrides(pib);
+  for(const key of PIB_JOURNAL_KEYS){const saved=overrides[key];if(saved&&Array.isArray(saved.lines)&&saved.lines.length){result[key]=pibJournalFromLines(String(saved.voucher_number??auto[key].voucher_number),String(saved.description??auto[key].description),saved.lines);result.customized[key]=true;}else result[key]=auto[key];}
+  const inventoryCodes=new Set(pib.lines.map(line=>inventoryItem(line.item_code).debit_purchase_code));
+  if(inventoryCodes.has(pib.purchase_account_code))result.warnings.push(`Rekening Kredit BRM (${pib.purchase_account_code}) sama dengan rekening persediaan barang, sehingga jurnal BRM bernilai nol bersih. Ubah Pengaturan PIB › Kredit BRM ke rekening Pembelian Barang Jadi (05.03.001), atau edit jurnal BRM di bawah.`);
+  if(pib.freight_legacy_rupiah&&pib.freight_amount>0)result.warnings.push('Freight draf ini masih tersimpan dalam Rupiah (format lama). Buka Edit, periksa Freight dalam valas, lalu simpan ulang.');
+  return result;
+}
+function savePibJournalOverrides(id,input,user){
+  if(user?.role!=='master')throw new Error('Hanya akun master yang dapat mengubah jurnal Cek List PIB.');
+  const pib=pibTransaction(id);if(pib.status!=='draft')throw new Error('Jurnal PIB yang sudah diposting tidak dapat diubah.');
+  let stored='';
+  if(!input?.reset){
+    // Simpan apa adanya (boleh belum seimbang) supaya pekerjaan tidak hilang; validasi penuh saat posting.
+    const value={};for(const key of PIB_JOURNAL_KEYS){const raw=input?.journals?.[key];if(!raw||!Array.isArray(raw.lines))continue;value[key]={voucher_number:String(raw.voucher_number||'').slice(0,100),description:String(raw.description||'').slice(0,2000),lines:raw.lines.slice(0,200).map(line=>({account_code:String(line?.account_code||'').trim().slice(0,60),description:String(line?.description||'').slice(0,500),debit:pibRound2(line?.debit),credit:pibRound2(line?.credit)}))};}
+    stored=Object.keys(value).length?JSON.stringify(value):'';
+  }
+  db.prepare('UPDATE accounting_pib_transactions SET journal_overrides=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').run(stored,pib.id);
+  return pibPreview(pibTransaction(pib.id));
+}
+function pibPreviewJournal(voucher_number,description,lines){const debit_total=lines.reduce((sum,line)=>sum+Number(line.debit||0),0),credit_total=lines.reduce((sum,line)=>sum+Number(line.credit||0),0);return {voucher_number,description,total:debit_total,debit_total,credit_total,balance_difference:debit_total-credit_total,balanced:Math.abs(debit_total-credit_total)<0.005,lines};}
+function pibAutoJournals(pib){
+  // Nilai valas barang = nilai pabean/CIF (sudah termasuk freight), jadi:
+  // BRM = CIF + BM; HI = Pembelian Import (CIF - freight) + Biaya Freight, Hutang = CIF.
+  const brmLines=pib.lines.map(line=>{const item=inventoryItem(line.item_code);return pibPreviewAccountLine(item.debit_purchase_code,`${line.item_code} — ${line.item_name}`,line.landed_amount,0,`Persediaan ${line.item_code} ${line.item_name}`);}),brmTotal=brmLines.reduce((sum,line)=>sum+line.debit,0),importTotal=pibRound2(pib.lines.reduce((sum,line)=>sum+Number(line.import_amount||0),0)),freight=pibRound2(pib.freight_amount);
   // Ikuti arah jurnal BRM/HI historis (2021--2026): persediaan dan pembelian
   // impor bertambah di Debit; akun pembelian barang jadi dan hutang supplier
   // menjadi lawan di Kredit. Sebelumnya arah kedua jurnal ini terbalik walau
   // totalnya tetap seimbang, sehingga tidak dapat dibandingkan dengan histori.
   brmLines.push(pibPreviewAccountLine(pib.purchase_account_code,'Pembelian Barang Jadi',0,brmTotal));
-  const invoiceLines=[pibPreviewAccountLine(pib.import_purchase_account_code,'Pembelian Import',importTotal,0)];
+  const invoiceLines=[pibPreviewAccountLine(pib.import_purchase_account_code,'Pembelian Import',importTotal-freight,0)];
   if(freight>0.0001)invoiceLines.push(pibPreviewAccountLine(pib.freight_debit_account_code,'Biaya Freight PIB',freight,0));
-  invoiceLines.push(pibPreviewAccountLine(pib.supplier_payable_account_code,'Hutang supplier PIB',0,importTotal+freight));
+  invoiceLines.push(pibPreviewAccountLine(pib.supplier_payable_account_code,'Hutang supplier PIB',0,importTotal));
   // SOP jurnal PIB historis: pungutan impor menambah biaya/pajak di sisi
   // Debit, sedangkan kas/bank pembayaran berada di sisi Kredit. Sebelumnya
   // arah ini tertukar sehingga pratinjau PIB tidak seimbang dan tidak bisa
@@ -2474,11 +2569,12 @@ function pibPreview(pib){
   // whose cached tax columns were written by an older module version.
   const paymentTotal=paymentCharges.reduce((sum,line)=>sum+Number(line.debit||0),0);
   const paymentLines=[...paymentCharges,pibPreviewAccountLine(pib.payment_account_code,'Bank / Pembayaran PIB',0,paymentTotal)];
-  return {pib,brm:pibPreviewJournal(`${pib.transaction_date.slice(0,4)}/BRM_${pib.aju_number}`,`BRM PIB ${pib.aju_number}${pib.invoice_number?` · ${pib.invoice_number}`:''}`,brmLines),invoice:pibPreviewJournal(`${pib.transaction_date.slice(0,4)}/${pib.aju_number}/HI`,`Invoice Impor ${pib.aju_number}${pib.invoice_number?` · ${pib.invoice_number}`:''}`,invoiceLines),payment:pibPreviewJournal(`${pib.transaction_date.slice(0,4)}/PIB_${pib.aju_number}`,`Pembayaran PIB ${pib.aju_number}`,paymentLines)};
+  const nonZero=lines=>lines.filter(line=>line.debit>0||line.credit>0);
+  return {brm:pibPreviewJournal(`${pib.transaction_date.slice(0,4)}/BRM_${pib.aju_number}`,`BRM PIB ${pib.aju_number}${pib.invoice_number?` · ${pib.invoice_number}`:''}`,nonZero(brmLines)),invoice:pibPreviewJournal(`${pib.transaction_date.slice(0,4)}/${pib.aju_number}/HI`,`Invoice Impor ${pib.aju_number}${pib.invoice_number?` · ${pib.invoice_number}`:''}`,nonZero(invoiceLines)),payment:pibPreviewJournal(`${pib.transaction_date.slice(0,4)}/PIB_${pib.aju_number}`,`Pembayaran PIB ${pib.aju_number}`,nonZero(paymentLines))};
 }
 function saveAccountingPib(input,user){
   const payload=normalizePibPayload(input);if(accountingClosedYear(payload.transaction_date.slice(0,4)))throw new Error('Tahun jurnal sudah ditutup; Cek List PIB tidak dapat dibuat.');
-  db.exec('BEGIN IMMEDIATE');try{const id=Number(db.prepare(`INSERT INTO accounting_pib_transactions(aju_number,invoice_number,transaction_date,supplier_code,currency_code,exchange_rate,customs_duty_rate,ppnbm_rate,vat_rate,pph22_rate,customs_duty_amount,ppnbm_amount,vat_amount,pph22_amount,freight_amount,purchase_account_code,import_purchase_account_code,customs_duty_account_code,vat_account_code,pph22_account_code,payment_account_code,freight_debit_account_code,freight_credit_account_code,supplier_payable_account_code,created_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(payload.aju_number,payload.invoice_number,payload.transaction_date,payload.supplier_code,payload.currency_code,payload.exchange_rate,payload.customs_duty_rate,payload.ppnbm_rate,payload.vat_rate,payload.pph22_rate,payload.customs_duty_amount,payload.ppnbm_amount,payload.vat_amount,payload.pph22_amount,payload.freight_amount,payload.purchase_account_code,payload.import_purchase_account_code,payload.customs_duty_account_code,payload.vat_account_code,payload.pph22_account_code,payload.payment_account_code,payload.freight_debit_account_code,payload.freight_credit_account_code,payload.supplier_payable_account_code,String(user?.username||'')).lastInsertRowid),insert=db.prepare('INSERT INTO accounting_pib_lines(pib_id,item_code,item_name,quantity,unit_name,currency_code,unit_price_foreign,exchange_rate,foreign_amount,import_amount,customs_duty_rate,customs_duty_amount,ppnbm_rate,ppnbm_amount,landed_amount,landed_unit_cost) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');for(const line of payload.lines)insert.run(id,line.item.item_code,line.item.item_name,line.quantity,line.unit_name,line.currency_code,line.unit_price_foreign,line.exchange_rate,line.foreign_amount,line.import_amount,line.customs_duty_rate,line.customs_duty_amount,line.ppnbm_rate,line.ppnbm_amount,line.landed_amount,line.landed_unit_cost);db.exec('COMMIT');return pibPreview(pibTransaction(id));}catch(error){try{db.exec('ROLLBACK');}catch{}throw error;}
+  db.exec('BEGIN IMMEDIATE');try{const id=Number(db.prepare(`INSERT INTO accounting_pib_transactions(aju_number,invoice_number,transaction_date,supplier_code,currency_code,exchange_rate,customs_duty_rate,ppnbm_rate,vat_rate,pph22_rate,customs_duty_amount,ppnbm_amount,vat_amount,pph22_amount,freight_amount,purchase_account_code,import_purchase_account_code,customs_duty_account_code,vat_account_code,pph22_account_code,payment_account_code,freight_debit_account_code,freight_credit_account_code,supplier_payable_account_code,created_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(payload.aju_number,payload.invoice_number,payload.transaction_date,payload.supplier_code,payload.currency_code,payload.exchange_rate,payload.customs_duty_rate,payload.ppnbm_rate,payload.vat_rate,payload.pph22_rate,payload.customs_duty_amount,payload.ppnbm_amount,payload.vat_amount,payload.pph22_amount,payload.freight_amount,payload.purchase_account_code,payload.import_purchase_account_code,payload.customs_duty_account_code,payload.vat_account_code,payload.pph22_account_code,payload.payment_account_code,payload.freight_debit_account_code,payload.freight_credit_account_code,payload.supplier_payable_account_code,String(user?.username||'')).lastInsertRowid),insert=db.prepare('INSERT INTO accounting_pib_lines(pib_id,item_code,item_name,quantity,unit_name,currency_code,unit_price_foreign,exchange_rate,foreign_amount,import_amount,customs_duty_rate,customs_duty_amount,ppnbm_rate,ppnbm_amount,landed_amount,landed_unit_cost) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');pibStoreExtras(id,payload);for(const line of payload.lines)insert.run(id,line.item.item_code,line.item.item_name,line.quantity,line.unit_name,line.currency_code,line.unit_price_foreign,line.exchange_rate,line.foreign_amount,line.import_amount,line.customs_duty_rate,line.customs_duty_amount,line.ppnbm_rate,line.ppnbm_amount,line.landed_amount,line.landed_unit_cost);db.exec('COMMIT');return pibPreview(pibTransaction(id));}catch(error){try{db.exec('ROLLBACK');}catch{}throw error;}
 }
 function accountingPibList(){return {transactions:db.prepare(`SELECT p.*,COALESCE((SELECT SUM(landed_amount) FROM accounting_pib_lines l WHERE l.pib_id=p.id),0) inventory_amount FROM accounting_pib_transactions p ORDER BY p.transaction_date DESC,p.id DESC LIMIT 200`).all().map(row=>({...row,inventory_amount:Number(row.inventory_amount||0),vat_amount:Number(row.vat_amount||0),pph22_amount:Number(row.pph22_amount||0),freight_amount:Number(row.freight_amount||0)}))};}
 function deleteAccountingPib(id,user){
@@ -2500,6 +2596,8 @@ function updateAccountingPib(id,input,user){
   db.exec('BEGIN IMMEDIATE');
   try{
     db.prepare(`UPDATE accounting_pib_transactions SET aju_number=?,invoice_number=?,transaction_date=?,supplier_code=?,currency_code=?,exchange_rate=?,customs_duty_rate=?,ppnbm_rate=?,vat_rate=?,pph22_rate=?,customs_duty_amount=?,ppnbm_amount=?,vat_amount=?,pph22_amount=?,freight_amount=?,purchase_account_code=?,import_purchase_account_code=?,customs_duty_account_code=?,vat_account_code=?,pph22_account_code=?,payment_account_code=?,freight_debit_account_code=?,freight_credit_account_code=?,supplier_payable_account_code=?,updated_at=CURRENT_TIMESTAMP WHERE id=?`).run(payload.aju_number,payload.invoice_number,payload.transaction_date,payload.supplier_code,payload.currency_code,payload.exchange_rate,payload.customs_duty_rate,payload.ppnbm_rate,payload.vat_rate,payload.pph22_rate,payload.customs_duty_amount,payload.ppnbm_amount,payload.vat_amount,payload.pph22_amount,payload.freight_amount,payload.purchase_account_code,payload.import_purchase_account_code,payload.customs_duty_account_code,payload.vat_account_code,payload.pph22_account_code,payload.payment_account_code,payload.freight_debit_account_code,payload.freight_credit_account_code,payload.supplier_payable_account_code,current.id);
+    // Rincian/nilai berubah, jadi jurnal hasil edit sebelumnya tidak berlaku lagi.
+    pibStoreExtras(current.id,payload);db.prepare("UPDATE accounting_pib_transactions SET journal_overrides='' WHERE id=?").run(current.id);
     db.prepare('DELETE FROM accounting_pib_lines WHERE pib_id=?').run(current.id);
     const insert=db.prepare('INSERT INTO accounting_pib_lines(pib_id,item_code,item_name,quantity,unit_name,currency_code,unit_price_foreign,exchange_rate,foreign_amount,import_amount,customs_duty_rate,customs_duty_amount,ppnbm_rate,ppnbm_amount,landed_amount,landed_unit_cost) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
     for(const line of payload.lines)insert.run(current.id,line.item.item_code,line.item.item_name,line.quantity,line.unit_name,line.currency_code,line.unit_price_foreign,line.exchange_rate,line.foreign_amount,line.import_amount,line.customs_duty_rate,line.customs_duty_amount,line.ppnbm_rate,line.ppnbm_amount,line.landed_amount,line.landed_unit_cost);
@@ -2532,19 +2630,30 @@ function standardizeFinishedGoodsMappings(user){
 }
 function postAccountingPib(id,input,user){
   const pib=pibTransaction(id);if(pib.status!=='draft')throw new Error('Hanya Cek List PIB draf yang dapat diposting.');if(!pib.supplier_payable_account_code)throw new Error('Supplier PIB belum memiliki rekening Hutang yang dipetakan. Atur pemetaan supplier terlebih dahulu.');if(accountingClosedYear(pib.transaction_date.slice(0,4)))throw new Error('Tahun jurnal sudah ditutup; Cek List PIB tidak dapat diposting.');
-  const review=input||{},preview=pibPreview(pib),brmVoucher=String(review.brm_voucher_number||preview.brm.voucher_number).trim().slice(0,100),invoiceVoucher=String(review.invoice_voucher_number||preview.invoice.voucher_number).trim().slice(0,100),pibVoucher=String(review.pib_voucher_number||preview.payment.voucher_number).trim().slice(0,100);
-  for(const [label,journal] of [['BRM',preview.brm],['Invoice Impor/HI',preview.invoice],['PIB',preview.payment]])if(!journal.balanced)throw new Error(`Jurnal ${label} tidak seimbang (selisih ${Math.abs(journal.balance_difference)}). Periksa rekening dan nilai PIB.`);
+  // Jurnal yang diposting = jurnal di layar Tinjau (hasil edit pengguna), atau
+  // hasil edit yang tersimpan di draf, atau jurnal otomatis dari pengaturan.
+  const review=input||{},preview=pibPreview(pib),journals={};
+  for(const key of PIB_JOURNAL_KEYS){const raw=review.journals?.[key]||{voucher_number:preview[key].voucher_number,description:preview[key].description,lines:preview[key].lines};journals[key]=pibNormalizeJournalInput(raw,preview[key],key);}
+  if(review.brm_voucher_number)journals.brm.voucher_number=String(review.brm_voucher_number).trim().slice(0,100);if(review.invoice_voucher_number)journals.invoice.voucher_number=String(review.invoice_voucher_number).trim().slice(0,100);if(review.pib_voucher_number)journals.payment.voucher_number=String(review.pib_voucher_number).trim().slice(0,100);
+  if(review.brm_description)journals.brm.description=String(review.brm_description).slice(0,2000);if(review.invoice_description)journals.invoice.description=String(review.invoice_description).slice(0,2000);if(review.pib_description)journals.payment.description=String(review.pib_description).slice(0,2000);
+  const brmVoucher=journals.brm.voucher_number,invoiceVoucher=journals.invoice.voucher_number,pibVoucher=journals.payment.voucher_number;
   if(!brmVoucher||!invoiceVoucher||!pibVoucher)throw new Error('Nomor bukti BRM, Invoice Impor/HI, dan PIB wajib diisi.');
+  if(new Set([brmVoucher,invoiceVoucher,pibVoucher]).size<3)throw new Error('Nomor bukti BRM, Invoice Impor/HI, dan PIB harus berbeda.');
+  pibCheckBrmInventory(pib,journals.brm.lines);
   const exists=db.prepare('SELECT voucher_number FROM accounting_journal_entries WHERE voucher_number IN (?,?,?)').all(brmVoucher,invoiceVoucher,pibVoucher);if(exists.length)throw new Error(`Nomor bukti sudah dipakai: ${exists.map(row=>row.voucher_number).join(', ')}.`);
+  ensureInventoryExtraLinesTable();
   db.exec('BEGIN IMMEDIATE');try{
-    const brmJournal=Number(db.prepare("INSERT INTO accounting_journal_entries(voucher_number,transaction_date,description,amount,transaction_type,legacy_user_id,source) VALUES (?,?,?,?,?,?,'manual')").run(brmVoucher,pib.transaction_date,String(review.brm_description||preview.brm.description).slice(0,2000),0,'Barang Masuk',String(user?.username||'')).lastInsertRowid),documentId=Number(db.prepare("INSERT INTO accounting_inventory_documents(document_number,transaction_date,transaction_kind,supplier_code,payment_mode,counter_account_code,description,reference_number,journal_id,created_by) VALUES (?,?,'purchase',?,'cash_bank',?,?,?,?,?)").run(brmVoucher,pib.transaction_date,pib.supplier_code,pib.purchase_account_code,String(review.brm_description||preview.brm.description).slice(0,2000),pib.aju_number,brmJournal,String(user?.username||'')).lastInsertRowid),insertStock=db.prepare('INSERT INTO accounting_inventory_document_lines(document_id,item_code,quantity,unit_price,total_amount) VALUES (?,?,?,?,?)');
+    const brmJournal=Number(db.prepare("INSERT INTO accounting_journal_entries(voucher_number,transaction_date,description,amount,transaction_type,legacy_user_id,source) VALUES (?,?,?,?,?,?,'manual')").run(brmVoucher,pib.transaction_date,journals.brm.description,0,'Barang Masuk',String(user?.username||'')).lastInsertRowid),documentId=Number(db.prepare("INSERT INTO accounting_inventory_documents(document_number,transaction_date,transaction_kind,supplier_code,payment_mode,counter_account_code,description,reference_number,journal_id,created_by) VALUES (?,?,'purchase',?,'cash_bank',?,?,?,?,?)").run(brmVoucher,pib.transaction_date,pib.supplier_code,pib.purchase_account_code,journals.brm.description,pib.aju_number,brmJournal,String(user?.username||'')).lastInsertRowid),insertStock=db.prepare('INSERT INTO accounting_inventory_document_lines(document_id,item_code,quantity,unit_price,total_amount) VALUES (?,?,?,?,?)');
     for(const line of pib.lines)insertStock.run(documentId,line.item_code,Number(line.quantity),Number(line.landed_unit_cost),Number(line.landed_amount));
+    // Baris jurnal BRM hasil tinjau disimpan sebagai pengganti jurnal otomatis dokumen stok.
+    const insertOverride=db.prepare('INSERT INTO accounting_inventory_document_journal_overrides(document_id,account_code,description,debit,credit) VALUES (?,?,?,?,?)');
+    for(const line of journals.brm.lines)insertOverride.run(documentId,line.account_code,line.description,line.debit,line.credit);
     rebuildOperationalInventoryFifo();
     const brmTotals=db.prepare('SELECT COALESCE(SUM(debit),0) debit_total,COALESCE(SUM(credit),0) credit_total FROM accounting_journal_lines WHERE journal_id=?').get(brmJournal);
     if(Math.abs(Number(brmTotals.debit_total)-Number(brmTotals.credit_total))>=0.005)throw new Error('Jurnal BRM tidak seimbang setelah stok dihitung. PIB tidak diposting.');
-    const insertJournal=(voucher,description,type,lines)=>{const debitTotal=lines.reduce((sum,line)=>sum+Number(line.debit||0),0),creditTotal=lines.reduce((sum,line)=>sum+Number(line.credit||0),0);if(Math.abs(debitTotal-creditTotal)>=0.005)throw new Error(`Jurnal ${type} tidak seimbang dan tidak dapat diposting.`);const journalId=Number(db.prepare("INSERT INTO accounting_journal_entries(voucher_number,transaction_date,description,amount,transaction_type,legacy_user_id,source) VALUES (?,?,?,?,?,?,'manual')").run(voucher,pib.transaction_date,description,debitTotal,type,String(user?.username||'')).lastInsertRowid),insert=db.prepare('INSERT INTO accounting_journal_lines(journal_id,account_code,description,debit,credit) VALUES (?,?,?,?,?)');for(const line of lines.filter(line=>Number(line.debit||0)>0||Number(line.credit||0)>0))insert.run(journalId,line.account_code,line.label,Number(line.debit||0),Number(line.credit||0));return journalId;};
-    const invoiceJournal=insertJournal(invoiceVoucher,String(review.invoice_description||preview.invoice.description).slice(0,2000),'Invoice Impor',preview.invoice.lines),paymentJournal=insertJournal(pibVoucher,String(review.pib_description||preview.payment.description).slice(0,2000),'Pembayaran PIB',preview.payment.lines);
-    db.prepare("UPDATE accounting_pib_transactions SET status='posted',supplier_payable_account_code=?,brm_document_id=?,brm_journal_id=?,invoice_journal_id=?,pib_journal_id=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(pib.supplier_payable_account_code,documentId,brmJournal,invoiceJournal,paymentJournal,pib.id);db.exec('COMMIT');return pibPreview(pibTransaction(pib.id));
+    const insertJournal=(voucher,description,type,lines)=>{const debitTotal=lines.reduce((sum,line)=>sum+Number(line.debit||0),0),creditTotal=lines.reduce((sum,line)=>sum+Number(line.credit||0),0);if(Math.abs(debitTotal-creditTotal)>=0.005)throw new Error(`Jurnal ${type} tidak seimbang dan tidak dapat diposting.`);const journalId=Number(db.prepare("INSERT INTO accounting_journal_entries(voucher_number,transaction_date,description,amount,transaction_type,legacy_user_id,source) VALUES (?,?,?,?,?,?,'manual')").run(voucher,pib.transaction_date,description,debitTotal,type,String(user?.username||'')).lastInsertRowid),insert=db.prepare('INSERT INTO accounting_journal_lines(journal_id,account_code,description,debit,credit) VALUES (?,?,?,?,?)');for(const line of lines.filter(line=>Number(line.debit||0)>0||Number(line.credit||0)>0))insert.run(journalId,line.account_code,line.description,Number(line.debit||0),Number(line.credit||0));return journalId;};
+    const invoiceJournal=insertJournal(invoiceVoucher,journals.invoice.description,'Invoice Impor',journals.invoice.lines),paymentJournal=insertJournal(pibVoucher,journals.payment.description,'Pembayaran PIB',journals.payment.lines);
+    db.prepare("UPDATE accounting_pib_transactions SET status='posted',supplier_payable_account_code=?,brm_document_id=?,brm_journal_id=?,invoice_journal_id=?,pib_journal_id=?,journal_overrides=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(pib.supplier_payable_account_code,documentId,brmJournal,invoiceJournal,paymentJournal,JSON.stringify(journals),pib.id);db.exec('COMMIT');return pibPreview(pibTransaction(pib.id));
   }catch(error){try{db.exec('ROLLBACK');}catch{}throw error;}
 }
 function accountingInvoiceProfile(){
@@ -3423,6 +3532,8 @@ createServer((capRequest,capResponse)=>runAccountingDatabaseScope(capRequest,cap
   if(accountingPibRoute&&req.method==='GET')return json(res,200,pibPreview(pibTransaction(accountingPibRoute[1])));
   if(accountingPibRoute&&req.method==='PATCH')return json(res,200,updateAccountingPib(accountingPibRoute[1],await readJson(req,512000),user));
   if(accountingPibRoute&&req.method==='DELETE')return json(res,200,deleteAccountingPib(accountingPibRoute[1],user));
+  const accountingPibJournalsRoute=url.pathname.match(/^\/api\/accounting-lite\/pib\/(\d+)\/journals$/);
+  if(accountingPibJournalsRoute&&req.method==='PUT')return json(res,200,savePibJournalOverrides(accountingPibJournalsRoute[1],await readJson(req,1024000),user));
   const accountingPibPostRoute=url.pathname.match(/^\/api\/accounting-lite\/pib\/(\d+)\/post$/);
   if(accountingPibPostRoute&&req.method==='POST')return json(res,200,postAccountingPib(accountingPibPostRoute[1],await readJson(req,512000),user));
   if(url.pathname==='/api/accounting-lite/stock-reference'&&req.method==='GET')return json(res,200,accountingStockReference(url.searchParams.get('item_code')||''));
