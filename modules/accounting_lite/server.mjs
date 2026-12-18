@@ -20,6 +20,10 @@ import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { sqlName, sqlServerType, sqlValue, encodeScript, decodeScript, parseInsertScript } from './tsql.mjs';
 import { buildLegacyScript, legacyToCapTables, isLegacyTables } from './legacy.mjs';
+import * as data2026Backup20261217 from './migrations/data_2026_backup_20261217.mjs';
+
+// Migrasi data sekali jalan yang dipicu akun master (pratinjau → terapkan), bukan saat server start.
+const DATA_MIGRATIONS = [data2026Backup20261217];
 
 export const BACKUP_FORMAT = 'cap-accounting-backup/v1';
 export const SQLITE_FORMAT = 'cap-accounting-sqlite/v1';
@@ -498,6 +502,22 @@ export async function register(ctx) {
         if (url.searchParams.get('confirm') !== `PULIHKAN-${year}`) { json(res, 400, { error: `Ketik PULIHKAN-${year} untuk menyetujui pemulihan.` }); return true; }
         const result = applyRestore(db, buffer, year, { user, dataDir: ctx.DATA, tempDir });
         ctx.log(`pemulihan ${result.source_format} tahun ${year} oleh ${user?.username || '-'}; salinan sebelum pemulihan: ${result.snapshot}`);
+        json(res, 200, result);
+        return true;
+      }
+      if (path === '/data-migrations' && req.method === 'GET') {
+        json(res, 200, { can_apply: isMaster(user), migrations: DATA_MIGRATIONS.map(migration => migration.migrationStatus(db)).filter(item => item.data_available || item.applied) });
+        return true;
+      }
+      const migrationMatch = path.match(/^\/data-migrations\/([a-z0-9_]+)\/(preview|apply)$/);
+      if (migrationMatch && req.method === 'POST') {
+        if (!isMaster(user)) { json(res, 403, { error: 'Migrasi data hanya dapat dijalankan akun master.' }); return true; }
+        const migration = DATA_MIGRATIONS.find(item => item.MIGRATION_KEY === migrationMatch[1]);
+        if (!migration) { json(res, 404, { error: 'Migrasi data tidak dikenal.' }); return true; }
+        if (migrationMatch[2] === 'preview') { json(res, 200, migration.planMigration(db)); return true; }
+        if (url.searchParams.get('confirm') !== migration.CONFIRM_TEXT) { json(res, 400, { error: `Ketik ${migration.CONFIRM_TEXT} untuk menyetujui migrasi.` }); return true; }
+        const result = migration.applyMigration(db, { user, dataDir: ctx.DATA });
+        ctx.log(`migrasi data ${migration.MIGRATION_KEY} oleh ${user?.username || '-'}; salinan sebelum migrasi: ${result.snapshot}`);
         json(res, 200, result);
         return true;
       }
