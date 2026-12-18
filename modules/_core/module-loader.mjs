@@ -51,6 +51,30 @@ function frontendList(manifest) {
   return { scripts: clean(frontend.scripts), styles: clean(frontend.styles) };
 }
 
+// Submodul dari module.json: "submodules": [{ "key": "<permission>_nama", "label": "Nama" }].
+// Kunci wajib berawalan permission modul itu sendiri agar modul tidak dapat mengaku sebagai induk modul lain.
+function submoduleList(manifest, permission) {
+  const seen = new Set();
+  return (Array.isArray(manifest.submodules) ? manifest.submodules : []).map(item => ({ key: String(item?.key || ''), label: String(item?.label || '').trim().slice(0, 80) }))
+    .filter(item => MODULE_ID.test(item.key) && item.key.startsWith(`${permission}_`) && !seen.has(item.key) && seen.add(item.key));
+}
+
+// Daftar hak akses modul untuk inti: kunci induk, induk tiap submodul, dan nama tampilannya.
+export function moduleAccessCatalog(runtime) {
+  const catalog = { roots: [], parents: {}, labels: {} };
+  for (const record of runtime.modules.values()) {
+    if (!MODULE_ID.test(record.permission)) continue;
+    if (!catalog.roots.includes(record.permission)) catalog.roots.push(record.permission);
+    if (!catalog.labels[record.permission]) catalog.labels[record.permission] = String(record.manifest.title || record.permission);
+  }
+  for (const record of runtime.modules.values()) for (const item of record.submodules) {
+    if (catalog.roots.includes(item.key)) continue;
+    catalog.parents[item.key] = record.permission;
+    if (item.label) catalog.labels[item.key] = item.label;
+  }
+  return catalog;
+}
+
 // Memuat semua modul yang ada di <root>/modules. Folder yang diawali "_" atau "." dilewati.
 export async function loadModules(runtime, { root, context, log = console }) {
   const directory = join(root, 'modules');
@@ -64,7 +88,7 @@ export async function loadModules(runtime, { root, context, log = console }) {
     try {
       const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
       if (manifest.id !== entry.name || !MODULE_ID.test(manifest.id)) throw new Error('id pada module.json harus sama dengan nama folder (huruf kecil, angka, garis bawah).');
-      const record = { id: manifest.id, manifest, base, permission: String(manifest.permission || manifest.id), frontend: frontendList(manifest), routes: null, loadedAt: new Date().toISOString() };
+      const record = { id: manifest.id, manifest, base, permission: String(manifest.permission || manifest.id), submodules: submoduleList(manifest, String(manifest.permission || manifest.id)), frontend: frontendList(manifest), routes: null, loadedAt: new Date().toISOString() };
       const serverFile = join(base, 'server.mjs');
       if (existsSync(serverFile)) {
         const imported = await import(pathToFileURL(serverFile).href);
@@ -110,14 +134,15 @@ export function serveModuleAsset(runtime, { pathname, res, mime }) {
 }
 
 // Meneruskan /api/modules/<id>/... ke modul. Mengembalikan false bila bukan rute modul.
-export async function handleModuleRequest(runtime, { req, res, url, user, canAccess, json }) {
+export async function handleModuleRequest(runtime, { req, res, url, user, canAccess, json, withModuleAuthority = account => account }) {
   const match = url.pathname.match(/^\/api\/modules\/([a-z][a-z0-9_]{1,80})(\/.*)?$/);
   if (!match) return false;
   const record = runtime.modules.get(match[1]);
   if (!record || !record.routes) { json(res, 404, { error: 'Modul tidak ditemukan atau tidak memiliki rute.' }); return true; }
   if (!canAccess(user, record.permission)) { json(res, 403, { error: 'Akun ini tidak memiliki akses ke modul tersebut.' }); return true; }
   try {
-    const handled = await record.routes({ req, res, url, user, path: match[2] || '/' });
+    // Super Admin diteruskan sebagai master hanya untuk modul yang dimilikinya.
+    const handled = await record.routes({ req, res, url, user: withModuleAuthority(user, record.permission), path: match[2] || '/' });
     if (!handled && !res.headersSent) json(res, 404, { error: 'Rute modul tidak ditemukan.' });
   } catch (error) {
     if (!res.headersSent) json(res, 400, { error: error.message || 'Terjadi kesalahan pada modul.', module: record.id });

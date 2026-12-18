@@ -53,3 +53,27 @@ export async function register(ctx) {
 3. WhatsApp Business menyediakan layanan pengiriman pesan & log bersama untuk modul yang memiliki pengingat.
 4. Perbaikan data berupa migrasi sekali jalan, bukan kode yang berjalan setiap start.
 5. Paket upgrade modul hanya berisi `modules/<id>/`.
+
+## Super Admin
+
+Akun biasa berjabatan "Super Admin" (hanya ditetapkan akun master) diperlakukan inti seperti master **di modul yang
+dimilikinya**: modul menerima `user.role === 'master'` dengan `user.super_admin === true`. Modul cukup memeriksa
+`user.role` seperti biasa dan tidak perlu menangani super admin secara khusus. Untuk memeriksa modul lain selalu pakai
+`ctx.canAccess(user, modul)`, jangan hanya `user.role`. Fungsi tingkat sistem tetap khusus master.
+
+## Submodul (wajib untuk modul yang memiliki sub-menu)
+
+Daftarkan sub-menu di `module.json` agar tampil rapi di bawah induknya pada Kelola pengguna:
+
+```json
+"permission": "contoh_modul",
+"submodules": [
+  { "key": "contoh_modul_laporan", "label": "Laporan" },
+  { "key": "contoh_modul_kas", "label": "Kas" }
+]
+```
+
+- `key` wajib berawalan `<permission>_`; kunci lain diabaikan inti.
+- Akun yang memegang induk otomatis memiliki semua submodul. Akun yang memegang satu submodul dapat melewati pintu
+  masuk modul, jadi setiap rute submodul harus memeriksa `ctx.canAccess(user, 'contoh_modul_laporan')`.
+- Elemen menu memakai `data-module` (induk) dan `data-submodule` (submodul).
