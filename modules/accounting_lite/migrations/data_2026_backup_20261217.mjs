@@ -6,7 +6,9 @@
 // (MIGRATION_KEY) sehingga tidak dapat dijalankan dua kali.
 //
 // Logika sama dengan scripts/import_accounting_2026_february_onward.mjs:
-// - Januari tidak disentuh; jurnal, dokumen stok, invoice, PIB, dan FIFO Februari–Desember diganti.
+// - Januari tidak disentuh; jurnal dan dokumen stok hasil backup Februari–Desember diganti, FIFO dibangun ulang.
+// - Input aplikasi dipertahankan: semua PIB (beserta jurnal & dokumen BRM-nya), invoice, serta jurnal/dokumen
+//   stok manual (jenis transaksi teks, bukan hasil impor), kecuali jurnal LABARUGI yang dihitung ulang.
 // - Jurnal dan dokumen stok menjadi input baru (source 'manual'), voucher diberi awalan "2026/".
 // - Rekening, barang, supplier dari sumber hanya ditambah bila belum ada.
 // Tambahan: 10 jurnal LABARUGI (Laba bulan Jan–Okt) dengan nominal hasil hitung ulang data baru dan
@@ -65,11 +67,43 @@ function sourceAudit(source) {
   return { debit, credit, lines: source.lines.filter(row => number(row.debet) || number(row.kredit)).length };
 }
 
-function targetSummary(db) {
-  const journals = db.prepare('SELECT COUNT(*) total, MIN(transaction_date) first_date, MAX(transaction_date) last_date FROM accounting_journal_entries WHERE transaction_date>=? AND transaction_date<?').get(START, END);
-  const lines = db.prepare('SELECT COUNT(*) total, COALESCE(SUM(l.debit),0) debit, COALESCE(SUM(l.credit),0) credit FROM accounting_journal_lines l JOIN accounting_journal_entries j ON j.id=l.journal_id WHERE j.transaction_date>=? AND j.transaction_date<?').get(START, END);
-  const documents = db.prepare('SELECT COUNT(*) total FROM accounting_inventory_documents WHERE transaction_date>=? AND transaction_date<?').get(START, END);
+// kept: bila diisi, jurnal/dokumen yang dipertahankan dikeluarkan dari hitungan (sisa = hasil backup).
+function targetSummary(db, kept = null) {
+  const journalIds = kept ? [...kept.journals] : [], documentIds = kept ? [...kept.documents] : [];
+  const journalFilter = journalIds.length ? ` AND j.id NOT IN (${journalIds.join(',')})` : '', documentFilter = documentIds.length ? ` AND id NOT IN (${documentIds.join(',')})` : '';
+  const journals = db.prepare(`SELECT COUNT(*) total, MIN(transaction_date) first_date, MAX(transaction_date) last_date FROM accounting_journal_entries j WHERE transaction_date>=? AND transaction_date<?${journalFilter}`).get(START, END);
+  const lines = db.prepare(`SELECT COUNT(*) total, COALESCE(SUM(l.debit),0) debit, COALESCE(SUM(l.credit),0) credit FROM accounting_journal_lines l JOIN accounting_journal_entries j ON j.id=l.journal_id WHERE j.transaction_date>=? AND j.transaction_date<?${journalFilter}`).get(START, END);
+  const documents = db.prepare(`SELECT COUNT(*) total FROM accounting_inventory_documents WHERE transaction_date>=? AND transaction_date<?${documentFilter}`).get(START, END);
   return { journals: { total: number(journals.total), first_date: journals.first_date, last_date: journals.last_date }, lines: { total: number(lines.total), debit: number(lines.debit), credit: number(lines.credit) }, documents: number(documents.total) };
+}
+
+// Input aplikasi yang DIPERTAHANKAN (tidak berasal dari backup):
+// - semua PIB (draft maupun posted) beserta jurnal BRM/HI/freight/invoice dan dokumen BRM-nya;
+// - semua invoice beserta dokumen stoknya;
+// - jurnal input aplikasi: jenis transaksi berupa teks ("Jurnal Umum", "Barang Masuk", ...). Jurnal hasil
+//   impor backup memakai jenis angka dari aplikasi lama ("1", "2"). Jurnal LABARUGI tidak dipertahankan
+//   (dihitung ulang), begitu pula saldo FIFO sistem (dibentuk ulang);
+// - dokumen stok input aplikasi: bukan buatan impor ('import-2026') atau sistem.
+function keptData(db) {
+  const journals = new Set(), documents = new Set();
+  for (const row of db.prepare('SELECT brm_document_id, brm_journal_id, pib_journal_id, freight_journal_id, invoice_journal_id FROM accounting_pib_transactions').all()) {
+    for (const id of [row.brm_journal_id, row.pib_journal_id, row.freight_journal_id, row.invoice_journal_id]) if (id) journals.add(Number(id));
+    if (row.brm_document_id) documents.add(Number(row.brm_document_id));
+  }
+  for (const row of db.prepare("SELECT id FROM accounting_journal_entries WHERE transaction_date>=? AND transaction_date<? AND NOT (TRIM(COALESCE(transaction_type,'')) GLOB '[0-9]*') AND voucher_number NOT LIKE 'LABARUGI/%' AND voucher_number<>'SYS-FIFO-20260131'").all(START, END)) journals.add(Number(row.id));
+  for (const row of db.prepare("SELECT id FROM accounting_inventory_documents WHERE ((transaction_date>=? AND transaction_date<?) OR invoice_id IS NOT NULL) AND COALESCE(created_by,'') NOT IN ('import-2026','system') AND document_number<>'SYS-FIFO-20260131' AND COALESCE(description,'') NOT IN ('__LEGACY_FIFO_OPENING__','__LEGACY_FIFO_SHORTFALL__')").all(START, END)) documents.add(Number(row.id));
+  for (const row of db.prepare('SELECT id, journal_id FROM accounting_inventory_documents WHERE journal_id IS NOT NULL').all()) {
+    if (journals.has(Number(row.journal_id))) documents.add(Number(row.id));
+  }
+  for (const id of documents) { const row = db.prepare('SELECT journal_id FROM accounting_inventory_documents WHERE id=?').get(id); if (row?.journal_id) journals.add(Number(row.journal_id)); }
+  return { journals, documents };
+}
+
+function keptList(db, kept) {
+  const journals = [...kept.journals].map(id => db.prepare('SELECT voucher_number, transaction_date, description, amount FROM accounting_journal_entries WHERE id=? AND transaction_date>=? AND transaction_date<?').get(id, START, END)).filter(Boolean).sort((a, b) => a.transaction_date.localeCompare(b.transaction_date));
+  const pibs = db.prepare('SELECT aju_number, transaction_date, status FROM accounting_pib_transactions ORDER BY transaction_date').all();
+  const invoices = number(db.prepare('SELECT COUNT(*) n FROM accounting_invoices WHERE transaction_date>=? AND transaction_date<?').get(START, END).n);
+  return { journals, pibs, invoices, documents: kept.documents.size };
 }
 
 function januaryState(db) {
@@ -108,13 +142,6 @@ function fifoShortfalls(db, source) {
   return short;
 }
 
-// Data Februari–Desember yang bukan berasal dari backup (akan ikut terganti), untuk ditampilkan di pratinjau.
-function nonBackupData(db) {
-  const journals = db.prepare("SELECT voucher_number, transaction_date, description, amount FROM accounting_journal_entries WHERE transaction_date>=? AND transaction_date<? AND voucher_number NOT LIKE '2026/%' ORDER BY transaction_date, voucher_number").all(START, END);
-  const pibs = db.prepare('SELECT aju_number, transaction_date, status FROM accounting_pib_transactions WHERE transaction_date>=? AND transaction_date<? ORDER BY transaction_date').all(START, END);
-  const invoices = db.prepare('SELECT COUNT(*) n FROM accounting_invoices WHERE transaction_date>=? AND transaction_date<?').get(START, END);
-  return { journals, pibs, invoices: number(invoices.n) };
-}
 
 export function migrationStatus(db) {
   const applied = appliedRecord(db);
@@ -125,21 +152,23 @@ export function planMigration(db) {
   const data = loadData(), source = data.source_rows, expected = sourceAudit(source);
   const applied = appliedRecord(db), january = januaryState(db), warnings = [], blockers = [];
   if (applied) blockers.push(`Migrasi ini sudah dijalankan pada ${applied.applied_at || '-'}.`);
-  if (january.journals !== data.january.journals || Math.abs(january.debit - data.january.debit) > 0.01) blockers.push(`Data Januari 2026 di server ini (${january.journals} jurnal, debit ${january.debit}) berbeda dari saat data disiapkan (${data.january.journals} jurnal, debit ${data.january.debit}); nominal LABARUGI tidak dapat dijamin.`);
+  // Januari dipakai sebagai dasar nominal LABARUGI; diterima bila sama dengan salah satu kondisi yang sudah diperiksa
+  // (server lokal, atau server utama yang tidak memiliki jurnal reklasifikasi modal KOREKSI/MODAL-SA2025).
+  const acceptedJanuary = data.january_accepted || [data.january];
+  if (!acceptedJanuary.some(item => january.journals === item.journals && Math.abs(january.debit - item.debit) <= 0.01)) blockers.push(`Data Januari 2026 di server ini (${january.journals} jurnal, debit ${january.debit}) berbeda dari kondisi yang sudah diperiksa; nominal LABARUGI tidak dapat dijamin.`);
   const manualBefore = number(db.prepare("SELECT COUNT(*) n FROM accounting_inventory_documents WHERE transaction_date<? AND description<>'__LEGACY_FIFO_OPENING__'").get(START).n);
   if (manualBefore) blockers.push(`Ditemukan ${manualBefore} dokumen stok operasional sebelum Februari; migrasi dibatalkan agar Januari tidak berubah.`);
-  const others = nonBackupData(db);
-  if (others.pibs.length) warnings.push(`${others.pibs.length} PIB Februari–Desember akan dihapus beserta jurnal dan dokumen BRM-nya: ${others.pibs.map(row => row.aju_number).join(', ')}.`);
-  const nonProfit = others.journals.filter(row => !/^LABARUGI\//.test(row.voucher_number));
-  if (nonProfit.length) warnings.push(`${nonProfit.length} jurnal Februari–Desember yang tidak berasal dari backup akan dihapus (misalnya ${nonProfit.slice(0, 5).map(row => row.voucher_number).join(', ')}).`);
-  if (others.invoices) warnings.push(`${others.invoices} invoice Februari–Desember akan dihapus.`);
+  const keptSets = keptData(db), kept = keptList(db, keptSets);
+  kept.lines = [...keptSets.journals].reduce((sum, id) => sum + number(db.prepare('SELECT COUNT(*) n FROM accounting_journal_lines l JOIN accounting_journal_entries j ON j.id=l.journal_id WHERE l.journal_id=? AND j.transaction_date>=? AND j.transaction_date<?').get(id, START, END).n), 0);
+  const profit = db.prepare("SELECT voucher_number FROM accounting_journal_entries WHERE transaction_date>=? AND transaction_date<? AND voucher_number LIKE 'LABARUGI/%' ORDER BY transaction_date").all(START, END).map(row => row.voucher_number);
+  if (profit.length) warnings.push(`Jurnal LABARUGI yang ada (${profit.join(', ')}) diganti dengan ${data.profit_journals.length} jurnal LABARUGI hasil hitung ulang.`);
   const shortfalls = fifoShortfalls(db, source);
   return {
     key: MIGRATION_KEY, title: TITLE, confirm_text: CONFIRM_TEXT, source: data.source, can_apply: !blockers.length, blockers, warnings,
     current: targetSummary(db),
-    incoming: { journals: source.journals.length + data.profit_journals.length, journal_lines: expected.lines + data.profit_journals.length * 2, backup_debit: expected.debit, backup_credit: expected.credit, stock_documents: source.inventory.length, stock_lines: source.inventoryLines.length, first_date: sqlDate(source.journals[0].tanggal), last_date: sqlDate(source.journals.at(-1).tanggal) },
+    kept,
+    incoming: { journals: source.journals.length + data.profit_journals.length + kept.journals.length, journal_lines: expected.lines + data.profit_journals.length * 2 + kept.lines, backup_debit: expected.debit, backup_credit: expected.credit, stock_documents: source.inventory.length, stock_lines: source.inventoryLines.length, first_date: sqlDate(source.journals[0].tanggal), last_date: sqlDate(source.journals.at(-1).tanggal) },
     profit_journals: data.profit_journals, report_mappings: data.report_mappings, fifo_shortfalls: shortfalls.length,
-    replaced_non_backup: others,
   };
 }
 
@@ -154,13 +183,10 @@ function copyMasters(db, source) {
   return added;
 }
 
-function deleteTargetRange(db) {
+function deleteTargetRange(db, kept) {
   const deleteIn = (table, column, ids) => { for (let i = 0; i < ids.length; i += 500) { const part = ids.slice(i, i + 500); db.prepare(`DELETE FROM ${table} WHERE ${column} IN (${placeholders(part)})`).run(...part); } };
-  const pibIds = db.prepare('SELECT id FROM accounting_pib_transactions WHERE transaction_date>=? AND transaction_date<?').all(START, END).map(row => row.id);
-  deleteIn('accounting_pib_lines', 'pib_id', pibIds); deleteIn('accounting_pib_transactions', 'id', pibIds);
-  const invoiceIds = db.prepare('SELECT id FROM accounting_invoices WHERE transaction_date>=? AND transaction_date<?').all(START, END).map(row => row.id);
-  deleteIn('accounting_invoice_lines', 'invoice_id', invoiceIds); deleteIn('accounting_invoices', 'id', invoiceIds);
-  const docIds = db.prepare("SELECT id FROM accounting_inventory_documents WHERE (transaction_date>=? AND transaction_date<?) OR description IN ('__LEGACY_FIFO_OPENING__','__LEGACY_FIFO_SHORTFALL__')").all(START, END).map(row => row.id);
+  // PIB dan invoice tidak dihapus (input aplikasi); jurnal dan dokumen yang terkait dengannya ikut dipertahankan.
+  const docIds = db.prepare("SELECT id FROM accounting_inventory_documents WHERE (transaction_date>=? AND transaction_date<?) OR description IN ('__LEGACY_FIFO_OPENING__','__LEGACY_FIFO_SHORTFALL__')").all(START, END).map(row => Number(row.id)).filter(id => !kept.documents.has(id));
   db.exec('DELETE FROM accounting_inventory_fifo_allocations');
   db.exec('DELETE FROM accounting_inventory_fifo_batches');
   for (const table of ['accounting_inventory_document_extra_lines', 'accounting_inventory_document_item_journals', 'accounting_inventory_document_journal_overrides']) {
@@ -169,9 +195,9 @@ function deleteTargetRange(db) {
   deleteIn('accounting_inventory_document_lines', 'document_id', docIds); deleteIn('accounting_inventory_documents', 'id', docIds);
   db.prepare("DELETE FROM accounting_journal_lines WHERE journal_id IN (SELECT id FROM accounting_journal_entries WHERE voucher_number='SYS-FIFO-20260131')").run();
   db.prepare("DELETE FROM accounting_journal_entries WHERE voucher_number='SYS-FIFO-20260131'").run();
-  const journalIds = db.prepare('SELECT id FROM accounting_journal_entries WHERE transaction_date>=? AND transaction_date<?').all(START, END).map(row => row.id);
+  const journalIds = db.prepare('SELECT id FROM accounting_journal_entries WHERE transaction_date>=? AND transaction_date<?').all(START, END).map(row => Number(row.id)).filter(id => !kept.journals.has(id));
   deleteIn('accounting_journal_lines', 'journal_id', journalIds);
-  db.prepare('DELETE FROM accounting_journal_entries WHERE transaction_date>=? AND transaction_date<?').run(START, END);
+  deleteIn('accounting_journal_entries', 'id', journalIds);
   db.prepare('DELETE FROM accounting_import_audits WHERE source_name=?').run(SOURCE_NAME);
 }
 
@@ -218,6 +244,19 @@ function insertOperationalStock(db, source, journalIds) {
     if (!headerRow) throw new Error(`Detail stok tanpa dokumen target: ${text(row.noBukti)}.`);
     const lineId = Number(line.run(headerRow.id, text(row.kodeBarang), number(row.jumlah), number(row.hargaSatuan), number(row.total)).lastInsertRowid);
     result.push({ lineId, ...headerRow, item_code: text(row.kodeBarang), quantity: number(row.jumlah), unit_price: number(row.hargaSatuan) });
+  }
+  return result;
+}
+
+// Baris stok dari dokumen input aplikasi yang dipertahankan (BRM PIB, transaksi stok manual, invoice),
+// ikut dibangun ulang FIFO-nya bersama dokumen backup menurut urutan tanggal.
+function keptStockLines(db, kept) {
+  const result = [];
+  for (const id of kept.documents) {
+    const doc = db.prepare('SELECT id, transaction_date, transaction_kind FROM accounting_inventory_documents WHERE id=?').get(id);
+    if (!doc) continue;
+    const kind = ['purchase', 'adjustment_in'].includes(doc.transaction_kind) ? 'purchase' : 'sale';
+    for (const line of db.prepare('SELECT id, item_code, quantity, unit_price FROM accounting_inventory_document_lines WHERE document_id=?').all(id)) result.push({ lineId: Number(line.id), id: Number(doc.id), date: sqlDate(doc.transaction_date), kind, item_code: text(line.item_code), quantity: number(line.quantity), unit_price: number(line.unit_price) });
   }
   return result;
 }
@@ -272,11 +311,12 @@ export function applyMigration(db, { user, dataDir }) {
   db.exec('BEGIN IMMEDIATE');
   try {
     const masters = copyMasters(db, source);
-    deleteTargetRange(db);
+    const kept = keptData(db), keptCount = kept.journals.size;
+    deleteTargetRange(db, kept);
     const journalIds = insertJournals(db, source);
     const opening = insertFifoOpening(db, shortfalls);
-    buildFifo(db, insertOperationalStock(db, source, journalIds));
-    const backupOnly = targetSummary(db);
+    buildFifo(db, [...insertOperationalStock(db, source, journalIds), ...keptStockLines(db, kept)]);
+    const backupOnly = targetSummary(db, kept);
     if (backupOnly.journals.total !== source.journals.length || backupOnly.lines.total !== expected.lines) throw new Error('Jumlah jurnal atau detail hasil migrasi tidak sesuai data sumber.');
     if (Math.abs(backupOnly.lines.debit - expected.debit) > 0.01 || Math.abs(backupOnly.lines.credit - expected.credit) > 0.01) throw new Error('Nominal debit/kredit hasil migrasi tidak sesuai data sumber.');
     if (backupOnly.documents !== source.inventory.length) throw new Error('Jumlah dokumen stok hasil migrasi tidak sesuai data sumber.');
@@ -284,7 +324,7 @@ export function applyMigration(db, { user, dataDir }) {
     const mappings = insertMappings(db, data.report_mappings, user?.username || '888');
     const fkNew = db.prepare('PRAGMA foreign_key_check').all().filter(row => !fkBefore.has(`${row.table}:${row.rowid}:${row.parent}`));
     if (fkNew.length) throw new Error(`Pemeriksaan relasi gagal (${fkNew.length} baris, misalnya ${fkNew.slice(0, 3).map(row => `${row.table} ${row.rowid} → ${row.parent}`).join('; ')}).`);
-    const result = { applied_at: new Date().toISOString(), applied_by: user?.username || '', source: data.source, snapshot, masters_added: masters, fifo_opening: opening, profit_journals: data.profit_journals.length, mappings_added: mappings, result: targetSummary(db) };
+    const result = { applied_at: new Date().toISOString(), applied_by: user?.username || '', source: data.source, snapshot, masters_added: masters, kept_journals: keptCount, kept_documents: kept.documents.size, fifo_opening: opening, profit_journals: data.profit_journals.length, mappings_added: mappings, result: targetSummary(db) };
     db.prepare('INSERT INTO accounting_import_audits (source_name,account_count,journal_count,journal_line_count,total_debit,total_credit,notes) VALUES (?,?,?,?,?,?,?)').run(SOURCE_NAME, source.accounts.length, source.journals.length, expected.lines, expected.debit, expected.credit, `Migrasi ${MIGRATION_KEY} oleh ${user?.username || '-'}: ${START} s.d. ${sqlDate(source.journals.at(-1).tanggal)} diganti dari backup 17-12-2026; Januari dipertahankan; ${shortfalls.length} kekurangan stok sumber diberi batch pembuka sistem; ${data.profit_journals.length} jurnal LABARUGI dihitung ulang; ${mappings} pemetaan laporan ditambah.`);
     db.prepare('INSERT INTO settings (key,value) VALUES (?,?)').run(MIGRATION_KEY, JSON.stringify(result));
     db.exec('COMMIT');
