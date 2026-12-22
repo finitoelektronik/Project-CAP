@@ -787,7 +787,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     input.placeholder='Contoh: Supervisor Gudang';
     input.value=value||'';
     label.append(input);
-    if(window.capUser?.role==='master'&&!window.capUser.super_admin){const hint=document.createElement('small');hint.textContent='Isi “Super Admin” agar akun ini berkewenangan seperti master di modulnya dan dapat mengatur akun lain sebatas modul tersebut.';label.append(hint);}
+    if(!className&&window.capUser?.role==='master'&&!window.capUser.super_admin){const hint=document.createElement('small');hint.textContent='Isi “Super Admin” agar akun ini berkewenangan seperti master di modulnya dan dapat mengatur akun lain sebatas modul tersebut.';label.append(hint);}
     return label;
   };
   const enhanceUserDialog=async()=>{

@@ -8,7 +8,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "1.0.21"
+VERSION = "1.0.22"
 PACKAGE_DIR = ROOT / "release" / f"package-cap-core-{VERSION}"
 OUTPUT = ROOT / "release" / f"CAP-Core-Update-{VERSION}.zip"
 FILES = (
@@ -19,9 +19,15 @@ FILES = (
     (ROOT / "public" / "index.html", "payload/public/index.html", "public/index.html"),
     (ROOT / "CONTEXT.md", "payload/CONTEXT.md", "CONTEXT.md"),
 )
-TITLE = "Kata sandi tidak tampil di link, sesi login tahan restart, kerangka modul inti"
+TITLE = "Akun Super Admin dan submodul rapi di Kelola pengguna"
 DESCRIPTION = (
-    "Baru di 1.0.21: nama pengguna dan kata sandi tidak lagi bisa muncul di link halaman login. Form login memakai "
+    "Baru di 1.0.22: akun berjabatan 'Super Admin' (ditetapkan master) berkewenangan seperti master di modul yang "
+    "dimilikinya dan dapat mengatur akun lain sebatas modul tersebut; pengaturan sistem (pemasang modul, cadangan/"
+    "pemulihan database, restart, identitas aplikasi) tetap khusus master. Submodul semua modul (termasuk modul di "
+    "modules/<id>/ seperti Finito Operational) dikelompokkan di bawah induknya; modul dapat mendaftarkan 'submodules' "
+    "di module.json. Hak akses modul yang sudah ada tidak berubah. Migrasi database: tidak ada. "
+    "app.mjs dibangun dari source yang sama dengan Retur Online 1.7.2: pasang Retur 1.7.2 lebih dahulu. "
+    "Termasuk isi 1.0.21: nama pengguna dan kata sandi tidak lagi bisa muncul di link halaman login. Form login memakai "
     "POST, dan server mengalihkan POST / serta link lama berisi username/password ke halaman bersih (303) tanpa membaca "
     "isinya. Berkas tambahan: public/index.html. Migrasi database: tidak ada. "
     "Termasuk isi 1.0.20: sesi login disimpan di database (tabel baru app_sessions) sehingga pengguna tidak keluar sendiri "
