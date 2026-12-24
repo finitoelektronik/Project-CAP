@@ -1,0 +1,12 @@
+{
+  "id": "finance",
+  "title": "Keuangan",
+  "version": "1.0.0",
+  "permission": "finance",
+  "legacy_api": ["/api/finance"],
+  "submodules": [
+    { "key": "finance_petty_cash", "label": "Kas Kecil" },
+    { "key": "finance_company_expenses", "label": "Dashboard Pengeluaran Perusahaan" },
+    { "key": "finance_office_stock", "label": "Stok Kebutuhan Kantor" }
+  ]
+}
