@@ -1,0 +1,7 @@
+{
+  "id": "asset_management",
+  "title": "Aset Perusahaan",
+  "version": "1.0.0",
+  "permission": "asset_management",
+  "legacy_api": ["/api/assets"]
+}
