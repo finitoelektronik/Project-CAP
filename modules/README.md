@@ -55,6 +55,7 @@ lalu diterima modul sebagai `path === '/login-form'`, sama seperti `/api/modules
 - Bila modul belum terpasang atau gagal dimuat, permintaan tetap diteruskan ke `app.mjs`.
 - Pertahankan nama tabel, bentuk jawaban, kode status, dan hak akses. `CREATE TABLE IF NOT EXISTS` ikut pindah ke modul.
 - Inti hanya memeriksa `permission` modul. Hak submodul yang dulu diperiksa app.mjs harus diperiksa modul.
+- Pembaca gambar (OCR) dipasang dan dikelola inti; modul memakainya lewat `ctx.ocrStatus()` (`ready`, `executable`, `indonesian`, `message`).
 - Hapus kode lama dari `app.mjs` hanya setelah jawaban lama dan baru dibandingkan pada salinan database.
 
 ## Aturan

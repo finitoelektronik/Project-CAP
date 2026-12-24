@@ -3437,7 +3437,7 @@ ensureAccountingReportMappings();
 // Kerangka modul: modul di modules/<id>/ dimuat setelah semua layanan inti siap.
 // Modul yang gagal dimuat dilewati tanpa menghentikan inti maupun modul lain.
 const moduleRuntime=createModuleRuntime();
-await loadModules(moduleRuntime,{root:ROOT,context:{db,ROOT,DATA,json,readJson,readBuffer,canAccess,isModuleEnabled,runPython}});
+await loadModules(moduleRuntime,{root:ROOT,context:{db,ROOT,DATA,json,readJson,readBuffer,canAccess,isModuleEnabled,runPython,ocrStatus}});
 // WhatsApp: fungsi kirim teks/gambar bebas (kanal 'inbox', tercatat di whatsapp_message_log) dipakai Kotak Masuk
 // dan layanan whatsapp.kirim_balasan. Diserahkan sekali ke modul WhatsApp agar dapat mengirim di luar permintaan HTTP.
 // payload: pesan interaktif (tombol/daftar) yang sudah divalidasi modul WhatsApp; dikirim apa adanya.
