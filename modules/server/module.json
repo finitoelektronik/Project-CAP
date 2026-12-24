@@ -1,0 +1,7 @@
+{
+  "id": "server",
+  "title": "ERP CAP",
+  "version": "1.0.0",
+  "permission": "server",
+  "legacy_api": ["/api/erp"]
+}
