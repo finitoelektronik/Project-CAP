@@ -1,0 +1,7 @@
+{
+  "id": "wecom_excel",
+  "title": "WeCom WeDrive Excel",
+  "version": "1.0.0",
+  "permission": "wecom_excel",
+  "legacy_api": ["/api/wecom-excel"]
+}
