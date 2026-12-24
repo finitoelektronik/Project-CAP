@@ -59,6 +59,39 @@ function submoduleList(manifest, permission) {
     .filter(item => MODULE_ID.test(item.key) && item.key.startsWith(`${permission}_`) && !seen.has(item.key) && seen.add(item.key));
 }
 
+// Alamat API lama milik modul yang dipindahkan dari app.mjs. Modul mengambil alih alamatnya sendiri dengan
+// "legacy_api": ["/api/erp"] di module.json; alamat yang bukan miliknya diabaikan. Selama belum diambil alih
+// (atau bila modul gagal dimuat), permintaan tetap diteruskan ke app.mjs.
+const LEGACY_API_OWNERS = {
+  '/api/erp': 'server',
+  '/api/wecom-excel': 'wecom_excel',
+  '/api/assets': 'asset_management',
+  '/api/online-shop': 'online_shop',
+  '/api/finance': 'finance',
+  '/api/sinosure': 'sinosure',
+  '/api/maturity-reminders': 'maturity_reminders',
+  '/api/jakarta-receivables': 'maturity_reminders',
+};
+function legacyApiList(manifest, log) {
+  return [...new Set((Array.isArray(manifest.legacy_api) ? manifest.legacy_api : []).map(String))].filter(prefix => {
+    if (Object.hasOwn(LEGACY_API_OWNERS, prefix) && LEGACY_API_OWNERS[prefix] === manifest.id) return true;
+    log.error(`[modul ${manifest.id}] legacy_api "${prefix}" diabaikan karena bukan milik modul ini.`);
+    return false;
+  });
+}
+
+// Mencocokkan alamat dengan modul: /api/modules/<id>/... atau alamat lama yang sudah diambil alih modul.
+function matchModuleRequest(runtime, pathname) {
+  const match = pathname.match(/^\/api\/modules\/([a-z][a-z0-9_]{1,80})(\/.*)?$/);
+  if (match) return { record: runtime.modules.get(match[1]), path: match[2] || '/' };
+  for (const record of runtime.modules.values()) {
+    if (!record.routes) continue;
+    const prefix = record.legacyApi.find(item => pathname === item || pathname.startsWith(`${item}/`));
+    if (prefix) return { record, path: pathname.slice(prefix.length) || '/' };
+  }
+  return null;
+}
+
 // Daftar hak akses modul untuk inti: kunci induk, induk tiap submodul, dan nama tampilannya.
 export function moduleAccessCatalog(runtime) {
   const catalog = { roots: [], parents: {}, labels: {} };
@@ -88,7 +121,7 @@ export async function loadModules(runtime, { root, context, log = console }) {
     try {
       const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
       if (manifest.id !== entry.name || !MODULE_ID.test(manifest.id)) throw new Error('id pada module.json harus sama dengan nama folder (huruf kecil, angka, garis bawah).');
-      const record = { id: manifest.id, manifest, base, permission: String(manifest.permission || manifest.id), submodules: submoduleList(manifest, String(manifest.permission || manifest.id)), frontend: frontendList(manifest), routes: null, loadedAt: new Date().toISOString() };
+      const record = { id: manifest.id, manifest, base, permission: String(manifest.permission || manifest.id), submodules: submoduleList(manifest, String(manifest.permission || manifest.id)), frontend: frontendList(manifest), legacyApi: legacyApiList(manifest, log), routes: null, loadedAt: new Date().toISOString() };
       const serverFile = join(base, 'server.mjs');
       if (existsSync(serverFile)) {
         const imported = await import(pathToFileURL(serverFile).href);
@@ -133,16 +166,16 @@ export function serveModuleAsset(runtime, { pathname, res, mime }) {
   return true;
 }
 
-// Meneruskan /api/modules/<id>/... ke modul. Mengembalikan false bila bukan rute modul.
+// Meneruskan /api/modules/<id>/... (dan alamat lama milik modul) ke modul. Mengembalikan false bila bukan rute modul.
 export async function handleModuleRequest(runtime, { req, res, url, user, canAccess, json, withModuleAuthority = account => account }) {
-  const match = url.pathname.match(/^\/api\/modules\/([a-z][a-z0-9_]{1,80})(\/.*)?$/);
+  const match = matchModuleRequest(runtime, url.pathname);
   if (!match) return false;
-  const record = runtime.modules.get(match[1]);
+  const record = match.record;
   if (!record || !record.routes) { json(res, 404, { error: 'Modul tidak ditemukan atau tidak memiliki rute.' }); return true; }
   if (!canAccess(user, record.permission)) { json(res, 403, { error: 'Akun ini tidak memiliki akses ke modul tersebut.' }); return true; }
   try {
     // Super Admin diteruskan sebagai master hanya untuk modul yang dimilikinya.
-    const handled = await record.routes({ req, res, url, user: withModuleAuthority(user, record.permission), path: match[2] || '/' });
+    const handled = await record.routes({ req, res, url, user: withModuleAuthority(user, record.permission), path: match.path });
     if (!handled && !res.headersSent) json(res, 404, { error: 'Rute modul tidak ditemukan.' });
   } catch (error) {
     if (!res.headersSent) json(res, 400, { error: error.message || 'Terjadi kesalahan pada modul.', module: record.id });
@@ -153,7 +186,7 @@ export async function handleModuleRequest(runtime, { req, res, url, user, canAcc
 // Ringkasan status untuk akun master.
 export function moduleRuntimeStatus(runtime) {
   return {
-    loaded: [...runtime.modules.values()].map(record => ({ id: record.id, title: record.manifest.title || record.id, version: record.manifest.version || '', permission: record.permission, has_routes: Boolean(record.routes), frontend: record.frontend, loaded_at: record.loadedAt })),
+    loaded: [...runtime.modules.values()].map(record => ({ id: record.id, title: record.manifest.title || record.id, version: record.manifest.version || '', permission: record.permission, has_routes: Boolean(record.routes), legacy_api: record.legacyApi, frontend: record.frontend, loaded_at: record.loadedAt })),
     failed: runtime.failed,
     services: [...runtime.services.keys()].sort(),
   };

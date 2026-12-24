@@ -46,6 +46,17 @@ export async function register(ctx) {
 - Rute modul diakses di `/api/modules/<id>/...`; inti sudah memeriksa login dan hak akses.
 - Modul gagal dimuat atau melempar galat → hanya modul itu yang terdampak; status terlihat di `/api/core/modules` (akun master).
 
+## Memindahkan modul lama dari app.mjs
+
+Tambahkan alamat API lamanya di `module.json`, misalnya `"legacy_api": ["/api/erp"]`. Permintaan ke `/api/erp/login-form`
+lalu diterima modul sebagai `path === '/login-form'`, sama seperti `/api/modules/server/login-form`.
+
+- Hanya alamat yang tercatat sebagai milik modul itu di `modules/_core/module-loader.mjs` yang diterima.
+- Bila modul belum terpasang atau gagal dimuat, permintaan tetap diteruskan ke `app.mjs`.
+- Pertahankan nama tabel, bentuk jawaban, kode status, dan hak akses. `CREATE TABLE IF NOT EXISTS` ikut pindah ke modul.
+- Inti hanya memeriksa `permission` modul. Hak submodul yang dulu diperiksa app.mjs harus diperiksa modul.
+- Hapus kode lama dari `app.mjs` hanya setelah jawaban lama dan baru dibandingkan pada salinan database.
+
 ## Aturan
 
 1. Modul hanya membuat dan menulis tabel berawalan id modulnya sendiri.
