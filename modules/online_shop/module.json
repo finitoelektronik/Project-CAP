@@ -1,0 +1,11 @@
+{
+  "id": "online_shop",
+  "title": "Resi Online Shop",
+  "version": "1.0.0",
+  "permission": "online_shop",
+  "legacy_api": ["/api/online-shop"],
+  "submodules": [
+    { "key": "online_shop_scan", "label": "Data scan resi" },
+    { "key": "online_shop_reporting", "label": "Pelaporan" }
+  ]
+}
