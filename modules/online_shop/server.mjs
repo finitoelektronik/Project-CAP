@@ -78,6 +78,17 @@ function scanFilters(params = {}) {
   return { period, month, year, start_month: startMonth, end_month: endMonth, start, end, status, tracking, page };
 }
 
+// Jawaban pengguna atas tahun yang tidak tertulis di berkas, misalnya "11:2026,12:2026".
+function givenYears(value) {
+  const years = {};
+  for (const item of String(value || '').split(',').filter(Boolean)) {
+    const match = item.match(/^([1-9]|1[0-2]):(20\d{2})$/);
+    if (!match) throw new Error('Tahun harus berupa empat angka antara 2000 dan 2099.');
+    years[match[1]] = Number(match[2]);
+  }
+  return years;
+}
+
 export async function register(ctx) {
   const { db, json, readJson, readBuffer } = ctx;
   const script = name => join(ctx.ROOT, 'scripts', name);
@@ -148,19 +159,23 @@ export async function register(ctx) {
     return { filters: { ...filters, page }, records, statuses, pagination: { page, pageSize, total, pages } };
   }
 
-  function importScans(buffer, name) {
+  function importScans(buffer, name, years) {
     const originalName = safeFileName(name || 'scan-resi.xlsx');
     if (!/\.xlsx$/i.test(originalName)) throw new Error('Gunakan berkas Excel .xlsx.');
     if (!Buffer.isBuffer(buffer) || !buffer.length) throw new Error('Berkas Excel belum dipilih.');
     if (buffer.length > MAX_SCAN_FILE) throw new Error('Ukuran berkas maksimal 15 MB.');
+    const yearByMonth = givenYears(years);
     const source = join(tmpdir(), `cap-scan-resi-${randomUUID()}.xlsx`), resultFile = `${source}.json`;
     try {
       writeFileSync(source, buffer);
-      const result = ctx.runPython(script('import_online_shop_scans.py'), [source, resultFile], 'openpyxl');
+      const result = ctx.runPython(script('import_online_shop_scans.py'), [source, resultFile, String(name || originalName), JSON.stringify(yearByMonth)], 'openpyxl');
       if (result.error) throw result.error;
       if (result.status !== 0) throw new Error(result.stderr || 'Berkas scan resi tidak dapat diproses.');
       const payload = JSON.parse(readFileSync(resultFile, 'utf8')), rows = Array.isArray(payload.records) ? payload.records : [];
-      if (!rows.length) throw new Error('Tidak ada nomor resi valid yang ditemukan pada berkas.');
+      const skipped = payload.skipped || [];
+      // Tahun tidak ditebak: impor berhenti tanpa menyimpan sampai pengguna mengisinya.
+      if (payload.year_required?.length) return { error: 'Tahun scan tidak tertulis pada nama sheet atau nama berkas.', year_required: payload.year_required, skipped };
+      if (!rows.length) throw Object.assign(new Error('Tidak ada nomor resi valid yang ditemukan pada berkas.'), { skipped });
       const existing = db.prepare('SELECT 1 FROM online_shop_scan_resi WHERE tracking_number=?');
       // Resi yang sudah ada tetap satu baris dengan tanggal scan paling awal.
       const insert = db.prepare(`INSERT INTO online_shop_scan_resi (tracking_number,scan_date,source_sheet) VALUES (?,?,?)
@@ -175,7 +190,7 @@ export async function register(ctx) {
           insert.run(row.tracking_number, row.scan_date, row.source_sheet);
         }
         saveImport.run(originalName, buffer, imported, duplicates);
-        return { imported, duplicates, total: rows.length, sheets: payload.sheets || [] };
+        return { imported, duplicates, total: rows.length, sheets: payload.sheets || [], skipped };
       })();
     } finally { removeFiles(source, resultFile); }
   }
@@ -187,7 +202,10 @@ export async function register(ctx) {
     const fileName = fallback => decodeURIComponent(url.searchParams.get('name') || fallback);
     if (path === '/reports' && get) return json(res, 200, reportData(params));
     if (path === '/scans' && get) return json(res, 200, scanData(params));
-    if (path === '/scans/import' && post) return json(res, 201, importScans(await readBuffer(req, MAX_SCAN_FILE), fileName('scan-resi.xlsx')));
+    if (path === '/scans/import' && post) {
+      const result = importScans(await readBuffer(req, MAX_SCAN_FILE), fileName('scan-resi.xlsx'), params.years);
+      return json(res, result.year_required ? 409 : 201, result);
+    }
     if (path === '/reports' && post) return json(res, 201, saveReport(await readJson(req)));
     const upload = path.match(/^\/reports\/(\d+)\/media$/);
     if (upload && post) return json(res, 201, saveMedia(upload[1], await readBuffer(req), fileName('berkas'), req.headers['content-type'] || 'application/octet-stream'));
@@ -214,7 +232,7 @@ export async function register(ctx) {
       } catch (error) {
         // Bentuk galat dipertahankan sama dengan app.mjs (tanpa kolom "module" dari inti).
         if (error.code === 'ENOENT') json(res, 404, { error: 'Halaman tidak ditemukan.' });
-        else json(res, 400, { error: error.message || 'Terjadi kesalahan.' });
+        else json(res, 400, { error: error.message || 'Terjadi kesalahan.', ...(error.skipped && { skipped: error.skipped }) });
       }
       return true;
     },
