@@ -64,6 +64,13 @@ window.CapLanguage?.add({
   'Paket terpasang. CAP sedang dimulai ulang. Tunggu sampai sehat sebelum memasang paket berikutnya.': '安装包已安装，CAP 正在重启。请等待恢复正常后再安装下一个包。',
   'Pemasangan atau mulai ulang sebelumnya masih berjalan. Tunggu sampai CAP sehat kembali, lalu coba lagi.': '上一次安装或重启仍在进行。请等待 CAP 恢复正常后重试。',
 
+  'Pasang': '安装', 'Riwayat pemasangan': '安装历史', 'Modul': '模块', 'Snapshot': '快照', 'Cadangan': '备份', 'Riwayat': '历史', 'Alat': '工具', 'Penyimpanan snapshot': '快照存储', 'Jumlah di komputer ini': '本机保留数量',
+  'Snapshot yang lebih lama dipindahkan ke folder arsip. Bila folder kosong atau tidak terhubung, tidak ada yang dipindahkan atau dihapus.': '较旧的快照会移到归档文件夹。如果未设置文件夹或驱动器未连接，则不会移动或删除任何内容。',
+  'Pengaturan snapshot disimpan. Snapshot lama sedang dipindahkan.': '快照设置已保存，正在移动旧快照。', 'Tampilkan semua': '显示全部', 'Tampilkan lebih sedikit': '收起', 'Database sebelum pemulihan': '恢复前的数据库', 'Sebelum': '安装前：',
+  'Inti CAP': 'CAP 核心', 'Pemulihan database': '数据库恢复', 'Terpasang': '已安装', 'Gagal': '失败', 'Dikembalikan': '已回退', 'Dihapus': '已移除', 'berkas diperiksa': '个文件已检查', 'Kurang': '缺少', 'Periksa': '请检查', 'detik': '秒',
+  'CAP sedang dimulai ulang. Tunggu sampai sehat sebelum memasang paket berikutnya.': 'CAP 正在重启。请等待恢复正常后再安装下一个包。', 'terpasang dan CAP sehat. Paket berikutnya boleh dipasang.': '已安装，CAP 运行正常，可以安装下一个包。',
+  'CAP sudah menyala. Periksa hasilnya di tab Riwayat.': 'CAP 已启动，请在“历史”标签中查看结果。', 'CAP belum menyala kembali setelah 5 menit. Periksa komputer server.': 'CAP 在 5 分钟后仍未启动，请检查服务器。',
+
   // Password masuk modul
   'MODUL TERKUNCI': '模块已锁定', 'Masukkan password modul untuk melanjutkan.': '请输入模块密码以继续。', 'Password modul': '模块密码', 'Kembali ke Dashboard': '返回仪表板', 'Buka modul': '打开模块',
   'PASSWORD MODUL': '模块密码', 'Password masuk modul': '模块访问密码', 'Password baru': '新密码', 'Ulangi password baru': '确认新密码', 'Simpan password': '保存密码', 'Password aktif': '密码已启用',
