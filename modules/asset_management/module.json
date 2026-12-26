@@ -1,7 +1,7 @@
 {
   "id": "asset_management",
   "title": "Aset Perusahaan",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "permission": "asset_management",
   "legacy_api": ["/api/assets"],
   "frontend": { "scripts": ["lang-zh.js"] }
