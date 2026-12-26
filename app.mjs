@@ -10,6 +10,7 @@ import { randomUUID, randomBytes, pbkdf2Sync, timingSafeEqual, createHash } from
 import { DatabaseSync } from 'node:sqlite';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createModuleRuntime, moduleAccessCatalog, loadModules, moduleHeadTags, serveModuleAsset, handleModuleRequest, moduleRuntimeStatus } from './modules/_core/module-loader.mjs';
+import { createModulePasswordGate } from './modules/_core/module-password.mjs';
 
 const PORT = Number(process.env.PORT || 3000), ROOT = process.cwd(), PUBLIC = join(ROOT, 'public'), DATA = join(ROOT, 'data'), ERP_URL = process.env.ERP_URL || 'http://192.168.1.2/';
 // Galat yang mematikan server dicatat di startup-error.log, karena keluaran `node --watch` tidak tersimpan.
@@ -3469,6 +3470,8 @@ ensureAccountingReportMappings();
 // Modul yang gagal dimuat dilewati tanpa menghentikan inti maupun modul lain.
 const moduleRuntime=createModuleRuntime();
 await loadModules(moduleRuntime,{root:ROOT,context:{db,ROOT,DATA,json,readJson,readBuffer,canAccess,isModuleEnabled,runPython,ocrStatus}});
+// Password masuk modul (mis. Finito Operational): diperiksa sebelum rute modul dijalankan.
+const modulePasswordGate=createModulePasswordGate({db,runtime:moduleRuntime,passwordHash,passwordMatches,canAccess,json,readJson});
 db.exec('PRAGMA busy_timeout = 5000');
 // WhatsApp: fungsi kirim teks/gambar bebas (kanal 'inbox', tercatat di whatsapp_message_log) dipakai Kotak Masuk
 // dan layanan whatsapp.kirim_balasan. Diserahkan sekali ke modul WhatsApp agar dapat mengirim di luar permintaan HTTP.
@@ -3513,7 +3516,8 @@ createServer((capRequest,capResponse)=>runAccountingDatabaseScope(capRequest,cap
   let user=sessionUser(req,url);
   if(url.pathname.startsWith('/api/')&&!user)return json(res,401,{error:'Silakan masuk terlebih dahulu.'});
   if(url.pathname==='/api/core/modules'&&req.method==='GET'){if(user.role!=='master')return json(res,403,{error:'Hanya akun master yang dapat melihat status modul.'});return json(res,200,moduleRuntimeStatus(moduleRuntime));}
-  if(await handleModuleRequest(moduleRuntime,{req,res,url,user,canAccess,json,withModuleAuthority}))return;
+  if(await modulePasswordGate.handle({req,res,url,user}))return;
+  if(await handleModuleRequest(moduleRuntime,{req,res,url,user,canAccess,json,withModuleAuthority,passwordGate:modulePasswordGate}))return;
   if(url.pathname==='/api/app-branding'&&req.method==='PUT'){if(user.role!=='master')return json(res,403,{error:'Hanya akun master yang dapat mengubah identitas aplikasi.'});return json(res,200,saveApplicationBranding(await readJson(req)));}
   if(url.pathname==='/api/app-branding/logo'&&req.method==='POST'){if(user.role!=='master')return json(res,403,{error:'Hanya akun master yang dapat mengubah logo aplikasi.'});return json(res,200,saveApplicationLogo(await readBuffer(req,2*1024*1024),req.headers['content-type']));}
   if(url.pathname==='/api/app-branding/logo'&&req.method==='DELETE'){if(user.role!=='master')return json(res,403,{error:'Hanya akun master yang dapat mengubah logo aplikasi.'});return json(res,200,clearApplicationLogo());}
