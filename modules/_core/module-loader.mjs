@@ -167,12 +167,13 @@ export function serveModuleAsset(runtime, { pathname, res, mime }) {
 }
 
 // Meneruskan /api/modules/<id>/... (dan alamat lama milik modul) ke modul. Mengembalikan false bila bukan rute modul.
-export async function handleModuleRequest(runtime, { req, res, url, user, canAccess, json, withModuleAuthority = account => account }) {
+export async function handleModuleRequest(runtime, { req, res, url, user, canAccess, json, withModuleAuthority = account => account, passwordGate = null }) {
   const match = matchModuleRequest(runtime, url.pathname);
   if (!match) return false;
   const record = match.record;
   if (!record || !record.routes) { json(res, 404, { error: 'Modul tidak ditemukan atau tidak memiliki rute.' }); return true; }
   if (!canAccess(user, record.permission)) { json(res, 403, { error: 'Akun ini tidak memiliki akses ke modul tersebut.' }); return true; }
+  if (passwordGate?.block({ record, req, res, url })) return true;
   try {
     // Super Admin diteruskan sebagai master hanya untuk modul yang dimilikinya.
     const handled = await record.routes({ req, res, url, user: withModuleAuthority(user, record.permission), path: match.path });

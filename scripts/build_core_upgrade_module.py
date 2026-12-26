@@ -14,6 +14,8 @@ OUTPUT = ROOT / "release" / f"CAP-Core-Update-{VERSION}.zip"
 FILES = (
     (ROOT / "app.mjs", "payload/app.mjs", "app.mjs"),
     (ROOT / "modules" / "_core" / "module-loader.mjs", "payload/modules/_core/module-loader.mjs", "modules/_core/module-loader.mjs"),
+    (ROOT / "modules" / "_core" / "module-password.mjs", "payload/modules/_core/module-password.mjs", "modules/_core/module-password.mjs"),
+    (ROOT / "public" / "core" / "module-password.js", "payload/public/core/module-password.js", "public/core/module-password.js"),
     (ROOT / "modules" / "README.md", "payload/modules/README.md", "modules/README.md"),
     (ROOT / "public" / "app.js", "payload/public/app.js", "public/app.js"),
     (ROOT / "public" / "index.html", "payload/public/index.html", "public/index.html"),

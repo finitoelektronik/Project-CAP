@@ -73,6 +73,13 @@ dimilikinya**: modul menerima `user.role === 'master'` dengan `user.super_admin 
 `user.role` seperti biasa dan tidak perlu menangani super admin secara khusus. Untuk memeriksa modul lain selalu pakai
 `ctx.canAccess(user, modul)`, jangan hanya `user.role`. Fungsi tingkat sistem tetap khusus master.
 
+## Password masuk modul
+
+Modul berawalan `finito` (id atau judul) dan modul dengan `"password_gate": true` di `module.json` dapat dikunci dengan
+password tambahan. Inti (`modules/_core/module-password.mjs`) menjawab 423 pada semua rute modul sampai sesi login itu
+memasukkan password yang benar. Password diisi/diganti hanya oleh akun master lewat **Pasang modul** dan disimpan
+sebagai hash; sebelum diisi, modul tetap terbuka. Rute lama di `app.mjs` dan layanan `ctx.services` tidak ikut dikunci.
+
 ## Submodul (wajib untuk modul yang memiliki sub-menu)
 
 Daftarkan sub-menu di `module.json` agar tampil rapi di bawah induknya pada Kelola pengguna:
