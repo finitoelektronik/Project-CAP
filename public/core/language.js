@@ -1,11 +1,12 @@
 // Bahasa tampilan per akun: Bahasa Indonesia (asli) atau Mandarin (kamus di /core/lang-zh.js).
 // Hanya teks inti yang diterjemahkan: login, header, menu, dashboard, judul & submenu modul, dan dialog akun/pengaturan.
-// Isi halaman modul tidak disentuh, karena sebagian modul membaca teks tabelnya sendiri.
+// Isi halaman modul tidak disentuh (sebagian modul membaca teks tabelnya sendiri), kecuali area yang ditandai modul
+// dengan atribut data-translate. Data di dalamnya (nama orang, catatan) ditandai data-no-translate.
 // Modul dapat menambah kamus: window.CapLanguage.add({ 'Teks asli': '译文' }).
 (() => {
   const STORAGE_KEY = 'cap-language', LANGUAGES = { id: 'Bahasa Indonesia', zh: '中文（简体）' };
   const SCOPE = ['.login-screen', '.app-topbar', '.sidebar', '#dashboardView', 'main>.view>header', 'main>.view nav', 'main>.view [class*="subnav"]',
-    '#accountSettingsDialog', '#passwordDialog', '#userDialog', '#applicationBrandingDialog', '#moduleInstallerDialog', '#modulePasswordGate', '#toast'].join(',');
+    '#accountSettingsDialog', '#passwordDialog', '#userDialog', '#applicationBrandingDialog', '#moduleInstallerDialog', '#modulePasswordGate', '#toast', '[data-translate]'].join(',');
   // Nama akun, nama aplikasi, dan riwayat pemasangan adalah data, bukan tampilan.
   const SKIP = 'script,style,textarea,.brand,.topbar-brand,#currentUsername,#currentRole,.user-card-title strong,#moduleInstallationRows,[data-no-translate]';
   const ATTRIBUTES = ['placeholder', 'title', 'aria-label'];

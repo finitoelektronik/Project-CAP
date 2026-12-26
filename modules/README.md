@@ -102,3 +102,6 @@ Daftarkan sub-menu di `module.json` agar tampil rapi di bawah induknya pada Kelo
 Pilihan bahasa disimpan per akun oleh inti. Inti menerjemahkan menu, judul halaman (`.view > header`), submenu, dan dashboard.
 Modul menambah kamusnya sendiri di JavaScript modul: `window.CapLanguage?.add({ 'Teks asli': '译文' })`.
 Untuk isi halaman, bungkus teks dengan `window.CapLanguage?.t('Teks asli') ?? 'Teks asli'`; `CapLanguage.current` bernilai `id` atau `zh`.
+Cara lain: beri atribut `data-translate` pada wadah halaman/dialog modul, maka teks yang sama persis dengan kunci kamus diterjemahkan
+otomatis. Beri `data-no-translate` pada data pengguna (nama, catatan). `<option>` harus memiliki `value`, dan kode modul tidak boleh
+membaca kembali teks tampilan (`textContent`) dari area itu.
