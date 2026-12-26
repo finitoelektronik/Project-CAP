@@ -8,7 +8,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "1.0.27"
+VERSION = "1.0.28"
 PACKAGE_DIR = ROOT / "release" / f"package-cap-core-{VERSION}"
 OUTPUT = ROOT / "release" / f"CAP-Core-Update-{VERSION}.zip"
 FILES = (
@@ -23,10 +23,12 @@ FILES = (
     (ROOT / "public" / "core" / "lang-zh.js", "payload/public/core/lang-zh.js", "public/core/lang-zh.js"),
     (ROOT / "CONTEXT.md", "payload/CONTEXT.md", "CONTEXT.md"),
 )
-TITLE = "Pilihan bahasa Indonesia dan Mandarin di Pengaturan akun"
+TITLE = "Perbaikan filter pengeluaran dan kartu stok bulanan"
 DESCRIPTION = (
-    "Urutan: paket ini, lalu Gaji gudang 1.3.3, Rekap kegiatan gudang 1.7.0, ERP CAP 1.2.0, Aset Perusahaan 1.1.1, WeCom 1.1.0. "
-    "Baru di 1.0.27: Pengaturan akun (tombol Akun) berisi pilihan bahasa Indonesia atau Mandarin yang tersimpan per akun; "
+    "Urutan: paket ini lebih dahulu, lalu modul lain. Baru di 1.0.28: filter kategori dashboard pengeluaran menampilkan "
+    "transaksinya, kartu stok bulanan menghitung mutasi di hari terakhir bulan (layar dan Excel), dan keterangan bahasa di "
+    "Pengaturan akun diperbarui. Data tersimpan tidak diubah. "
+    "Termasuk isi 1.0.27: Pengaturan akun (tombol Akun) berisi pilihan bahasa Indonesia atau Mandarin yang tersimpan per akun; "
     "menu, dashboard, judul halaman, submenu, dan dialog akun ikut diterjemahkan. Password masuk modul (opsional) tersedia di "
     "Pasang modul dan tidak aktif sampai diisi akun master. Database: menambah kolom app_users.language (bawaan Indonesia) dan "
     "tabel password modul; data lama tidak diubah. "
