@@ -16,7 +16,7 @@ window.CapLanguage?.add({
   'PENGATURAN AKUN': '账户设置', 'Pengaturan akun': '账户设置', 'Atur bahasa tampilan dan keamanan akun Anda.': '设置您的界面语言和账户安全。',
   'BAHASA & TAMPILAN': '语言与显示', 'Bahasa tampilan': '界面语言', 'Simpan bahasa': '保存语言', 'Bahasa tampilan disimpan.': '界面语言已保存。', 'Bahasa belum tersimpan.': '语言未保存。',
   'Berlaku untuk akun ini di semua perangkat. Halaman dimuat ulang setelah disimpan.': '适用于此账户的所有设备。保存后页面将重新加载。',
-  'Menu, dashboard, dan pengaturan akun sudah tersedia dalam Mandarin. Isi halaman modul masih berbahasa Indonesia.': '菜单、仪表板和账户设置已提供中文。各模块页面内容目前仍为印尼语。',
+  'Bagian yang belum diterjemahkan tetap tampil dalam bahasa Indonesia.': '尚未翻译的部分仍以印尼语显示。',
   'KEAMANAN AKUN': '账户安全', 'Kata sandi': '密码', 'Ganti kata sandi akun Anda secara berkala.': '请定期更换您的账户密码。',
   'AKUN & HAK AKSES': '账户与访问权限', 'Kelola pengguna': '管理用户', 'Buat akun dan atur hak akses pengguna lain.': '创建账户并设置其他用户的访问权限。',
   'Kata sandi saat ini': '当前密码', 'Kata sandi baru': '新密码', 'Simpan kata sandi': '保存密码', 'Kata sandi berhasil diubah.': '密码修改成功。',
