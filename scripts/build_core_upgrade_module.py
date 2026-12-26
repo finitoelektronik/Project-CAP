@@ -17,6 +17,8 @@ FILES = (
     (ROOT / "modules" / "README.md", "payload/modules/README.md", "modules/README.md"),
     (ROOT / "public" / "app.js", "payload/public/app.js", "public/app.js"),
     (ROOT / "public" / "index.html", "payload/public/index.html", "public/index.html"),
+    (ROOT / "public" / "core" / "language.js", "payload/public/core/language.js", "public/core/language.js"),
+    (ROOT / "public" / "core" / "lang-zh.js", "payload/public/core/lang-zh.js", "public/core/lang-zh.js"),
     (ROOT / "CONTEXT.md", "payload/CONTEXT.md", "CONTEXT.md"),
 )
 TITLE = "Tanggal merah 2027 dan layanan tanggal merah untuk modul lain"

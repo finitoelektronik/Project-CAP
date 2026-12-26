@@ -89,3 +89,9 @@ Daftarkan sub-menu di `module.json` agar tampil rapi di bawah induknya pada Kelo
 - Akun yang memegang induk otomatis memiliki semua submodul. Akun yang memegang satu submodul dapat melewati pintu
   masuk modul, jadi setiap rute submodul harus memeriksa `ctx.canAccess(user, 'contoh_modul_laporan')`.
 - Elemen menu memakai `data-module` (induk) dan `data-submodule` (submodul).
+
+## Bahasa tampilan (Indonesia / Mandarin)
+
+Pilihan bahasa disimpan per akun oleh inti. Inti menerjemahkan menu, judul halaman (`.view > header`), submenu, dan dashboard.
+Modul menambah kamusnya sendiri di JavaScript modul: `window.CapLanguage?.add({ 'Teks asli': '译文' })`.
+Untuk isi halaman, bungkus teks dengan `window.CapLanguage?.t('Teks asli') ?? 'Teks asli'`; `CapLanguage.current` bernilai `id` atau `zh`.
