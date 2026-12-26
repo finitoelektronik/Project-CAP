@@ -39,9 +39,7 @@ export function createDeliveries({ db, ROOT, runPython }) {
       db.prepare('UPDATE sinosure_deliveries SET client_code_id=?,ship_date=?,invoice_number=?,pi_number=?,product_model=?,quantity=?,unit_price_cny=?,unit_price_idr=?,total_cny=?,total_idr=?,payment_terms=?,insured_status=?,remarks=?,manually_edited=1,updated_at=CURRENT_TIMESTAMP WHERE id=?').run(...values, id);
       return Number(id);
     }
-    // MASALAH LAMA dari app.mjs, sengaja dipertahankan pada pemindahan ini: satu tanda tanya berlebih di VALUES,
-    // sehingga tambah pengiriman manual selalu dijawab 400 "16 values for 15 columns".
-    return Number(db.prepare("INSERT INTO sinosure_deliveries(client_code_id,source_key,review_status,ship_date,invoice_number,pi_number,product_model,quantity,unit_price_cny,unit_price_idr,total_cny,total_idr,payment_terms,insured_status,remarks) VALUES (?,'','normal',?,?,?,?,?,?,?,?,?,?,?,?,?)").run(...values).lastInsertRowid);
+    return Number(db.prepare("INSERT INTO sinosure_deliveries(client_code_id,source_key,review_status,ship_date,invoice_number,pi_number,product_model,quantity,unit_price_cny,unit_price_idr,total_cny,total_idr,payment_terms,insured_status,remarks) VALUES (?,'','normal',?,?,?,?,?,?,?,?,?,?,?,?)").run(...values).lastInsertRowid);
   }
 
   const remove = id => db.prepare('DELETE FROM sinosure_deliveries WHERE id=?').run(id);
