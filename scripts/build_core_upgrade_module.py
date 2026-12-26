@@ -8,7 +8,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "1.0.26"
+VERSION = "1.0.27"
 PACKAGE_DIR = ROOT / "release" / f"package-cap-core-{VERSION}"
 OUTPUT = ROOT / "release" / f"CAP-Core-Update-{VERSION}.zip"
 FILES = (
@@ -23,10 +23,14 @@ FILES = (
     (ROOT / "public" / "core" / "lang-zh.js", "payload/public/core/lang-zh.js", "public/core/lang-zh.js"),
     (ROOT / "CONTEXT.md", "payload/CONTEXT.md", "CONTEXT.md"),
 )
-TITLE = "Tanggal merah 2027 dan layanan tanggal merah untuk modul lain"
+TITLE = "Pilihan bahasa Indonesia dan Mandarin di Pengaturan akun"
 DESCRIPTION = (
-    "Urutan: paket ini, lalu Gaji gudang (1.3.0 atau lebih baru), lalu Rekap kegiatan gudang 1.6.6. Baru di 1.0.26: daftar tanggal merah "
-    "hitungan gaji dapat dibaca modul Gaji gudang dan Penggunaan air (tahun 2026 dan 2027). "
+    "Urutan: paket ini, lalu Gaji gudang 1.3.3, Rekap kegiatan gudang 1.7.0, ERP CAP 1.2.0, Aset Perusahaan 1.1.1, WeCom 1.1.0. "
+    "Baru di 1.0.27: Pengaturan akun (tombol Akun) berisi pilihan bahasa Indonesia atau Mandarin yang tersimpan per akun; "
+    "menu, dashboard, judul halaman, submenu, dan dialog akun ikut diterjemahkan. Password masuk modul (opsional) tersedia di "
+    "Pasang modul dan tidak aktif sampai diisi akun master. Database: menambah kolom app_users.language (bawaan Indonesia) dan "
+    "tabel password modul; data lama tidak diubah. "
+    "Termasuk isi 1.0.26: daftar tanggal merah hitungan gaji dapat dibaca modul Gaji gudang dan Penggunaan air (2026 dan 2027). "
     "Jangan memasang Retur 1.7.2 atau yang lebih lama sesudah paket ini, karena paket itu membawa app.mjs dan "
     "public/app.js lama yang menimpa inti. Termasuk isi 1.0.24: mengembalikan berkas inti yang tertimpa Retur 1.7.2 (submenu Gudang "
     "tampil lagi); server menunggu bila database sedang dikunci saat mulai, dan dapat mulai dengan database kosong; galat "

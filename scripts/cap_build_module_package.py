@@ -18,7 +18,7 @@ SKIP_SUFFIXES = {".db", ".sqlite", ".zip", ".bak", ".log", ".env"}
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("module")
-    parser.add_argument("--extra", action="append", default=[], help="berkas tambahan milik modul, misalnya di scripts/")
+    parser.add_argument("--extra", action="append", default=[], help="berkas tambahan milik modul, misalnya di scripts/ atau public/")
     parser.add_argument("--note", default="")
     options = parser.parse_args()
     if not re.fullmatch(r"[a-z][a-z0-9_]{1,80}", options.module):
@@ -31,8 +31,8 @@ def main() -> None:
                and not SKIP_DIRS.intersection(path.relative_to(base).parts) and path.suffix.lower() not in SKIP_SUFFIXES]
     for name in options.extra:
         path = (ROOT / name).resolve()
-        if path.parent != ROOT / "scripts" or not path.is_file():
-            raise SystemExit(f"Berkas tambahan harus berada di scripts/: {name}")
+        if path.parent not in (ROOT / "scripts", ROOT / "public") or not path.is_file():
+            raise SystemExit(f"Berkas tambahan harus berada di scripts/ atau public/: {name}")
         sources.append(path)
     contents = {path.relative_to(ROOT).as_posix(): path.read_bytes() for path in sources}
     manifest = {
