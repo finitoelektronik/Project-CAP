@@ -47,11 +47,13 @@
     return response;
   };
 
+  // Kartu/menu dapat tampil dalam bahasa lain, jadi judul terjemahannya ikut dicocokkan.
+  const titles = entry => [entry.title, window.CapLanguage?.t(entry.title) || entry.title].map(title => title.toLowerCase());
   document.addEventListener('click', event => {
     const control = event.target.closest?.('button,a,[data-module],[data-submodule],[role=button]');
     if (!control || control.closest('dialog')) return;
     const text = control.textContent.trim().toLowerCase(), key = control.dataset.submodule || control.dataset.module || '';
-    const item = modules.find(entry => key === entry.permission || key.startsWith(`${entry.permission}_`) || (text.length < 200 && text.includes(entry.title.toLowerCase())));
+    const item = modules.find(entry => key === entry.permission || key.startsWith(`${entry.permission}_`) || (text.length < 200 && titles(entry).some(title => text.includes(title))));
     recent = { id: item?.id || '', at: Date.now() };
     if (item) check();
   }, true);

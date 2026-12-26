@@ -5,7 +5,7 @@
 (() => {
   const STORAGE_KEY = 'cap-language', LANGUAGES = { id: 'Bahasa Indonesia', zh: '中文（简体）' };
   const SCOPE = ['.login-screen', '.app-topbar', '.sidebar', '#dashboardView', 'main>.view>header', 'main>.view nav', 'main>.view [class*="subnav"]',
-    '#accountSettingsDialog', '#passwordDialog', '#userDialog', '#applicationBrandingDialog', '#moduleInstallerDialog', '#toast'].join(',');
+    '#accountSettingsDialog', '#passwordDialog', '#userDialog', '#applicationBrandingDialog', '#moduleInstallerDialog', '#modulePasswordGate', '#toast'].join(',');
   // Nama akun, nama aplikasi, dan riwayat pemasangan adalah data, bukan tampilan.
   const SKIP = 'script,style,textarea,.brand,.topbar-brand,#currentUsername,#currentRole,.user-card-title strong,#moduleInstallationRows,[data-no-translate]';
   const ATTRIBUTES = ['placeholder', 'title', 'aria-label'];

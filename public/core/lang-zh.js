@@ -55,6 +55,11 @@ window.CapLanguage?.add({
   'Ekspor menghasilkan ZIP khusus CAP yang dapat diunggah kembali di sini. Pemulihan otomatis membuat snapshot database server terlebih dahulu.': '导出会生成 CAP 专用 ZIP，可在此重新上传。恢复前会自动创建服务器数据库快照。',
   'Mulai ulang server CAP sekarang? Proses yang sedang berlangsung akan terputus sebentar.': '现在重启 CAP 服务器吗？正在进行的操作会短暂中断。', 'Server sedang dimulai ulang.': '服务器正在重启。',
 
+  // Password masuk modul
+  'MODUL TERKUNCI': '模块已锁定', 'Masukkan password modul untuk melanjutkan.': '请输入模块密码以继续。', 'Password modul': '模块密码', 'Kembali ke Dashboard': '返回仪表板', 'Buka modul': '打开模块',
+  'PASSWORD MODUL': '模块密码', 'Password masuk modul': '模块访问密码', 'Password baru': '新密码', 'Ulangi password baru': '确认新密码', 'Simpan password': '保存密码', 'Password aktif': '密码已启用',
+  'Belum ada password, modul terbuka': '尚未设置密码，模块开放', 'Password modul minimal 6 karakter.': '模块密码至少 6 个字符。', 'Kedua password tidak sama.': '两次输入的密码不一致。', 'Password modul salah.': '模块密码错误。',
+
   // Dashboard & nama modul
   'CAP ANALYTICS': 'CAP ANALYTICS', 'Pilih modul untuk mulai bekerja.': '请选择模块开始工作。', 'MODUL TERSEDIA': '可用模块', 'Akses cepat': '快捷入口',
   'Manajemen Retur': '退货管理', 'Rekap kegiatan gudang': '仓库活动汇总', 'Gaji gudang': '仓库工资', 'Resi Online Shop': '网店运单', 'Keuangan': '财务', 'Aset Perusahaan': '公司资产', 'Piutang': '应收账款', 'Pengingat pencairan': '应收账款',
@@ -83,6 +88,7 @@ window.CapLanguage?.add({
   'MANAJEMEN ASET': '资产管理', 'Alokasikan barang dari Accounting Lite atau tambah aset manual.': '从 Accounting Lite 分配物品或手动添加资产。', 'Sinkronkan Accounting': '同步会计数据', 'Aset Manual': '手动资产',
   'Rekening': '科目', 'Edit rekening master': '编辑主科目', 'Manajemen': '管理', 'Laporan': '报告', 'Riwayat Stok': '库存历史',
 }, [
+  [/^Masukkan password modul (.+) terlebih dahulu\.$/, '请先输入模块 $1 的密码。'],
   [/^(\d+) submodul$/, '$1 个子模块'],
   [/^([a-z0-9_]+) · Aktif$/, '$1 · 已启用'],
   [/^([a-z0-9_]+) · Nonaktif$/, '$1 · 已停用'],
