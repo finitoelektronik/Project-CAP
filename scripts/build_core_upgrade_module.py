@@ -8,7 +8,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "1.0.28"
+VERSION = "1.0.29"
 PACKAGE_DIR = ROOT / "release" / f"package-cap-core-{VERSION}"
 OUTPUT = ROOT / "release" / f"CAP-Core-Update-{VERSION}.zip"
 FILES = (
@@ -27,9 +27,13 @@ FILES = (
     (ROOT / "public" / "core" / "lang-zh.js", "payload/public/core/lang-zh.js", "public/core/lang-zh.js"),
     (ROOT / "CONTEXT.md", "payload/CONTEXT.md", "CONTEXT.md"),
 )
-TITLE = "Perbaikan filter pengeluaran dan kartu stok bulanan"
+TITLE = "Pengaman pemasangan modul dan pemulihan database"
 DESCRIPTION = (
-    "Urutan: paket ini lebih dahulu, lalu modul lain. Baru di 1.0.28: filter kategori dashboard pengeluaran menampilkan "
+    "Urutan: paket ini lebih dahulu, tunggu CAP terbuka normal, lalu modul lain satu per satu. Baru di 1.0.29: kesehatan server "
+    "diperiksa sampai 90 detik; pemasangan yang gagal hanya mengembalikan kode dan tidak menimpa database aktif; pemulihan database "
+    "dilakukan sesudah server berhenti dan salinannya terbukti sehat, database lama disimpan; satu pemasangan pada satu waktu; ruang "
+    "disk diperiksa lebih dahulu; snapshot lama dapat dipindahkan ke folder arsip (Pasang modul, Penyimpanan snapshot); CAP Recovery "
+    "hanya memakai snapshot yang sehat. Database tidak diubah. Termasuk isi 1.0.28: filter kategori dashboard pengeluaran menampilkan "
     "transaksinya, kartu stok bulanan menghitung mutasi di hari terakhir bulan (layar dan Excel), dan keterangan bahasa di "
     "Pengaturan akun diperbarui. Data tersimpan tidak diubah. "
     "Termasuk isi 1.0.27: Pengaturan akun (tombol Akun) berisi pilihan bahasa Indonesia atau Mandarin yang tersimpan per akun; "
