@@ -1,0 +1,7 @@
+{
+  "id": "sinosure",
+  "title": "Sinosure",
+  "version": "1.0.0",
+  "permission": "sinosure",
+  "legacy_api": ["/api/sinosure"]
+}
