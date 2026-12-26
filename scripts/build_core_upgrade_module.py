@@ -8,7 +8,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "1.0.22"
+VERSION = "1.0.23"
 PACKAGE_DIR = ROOT / "release" / f"package-cap-core-{VERSION}"
 OUTPUT = ROOT / "release" / f"CAP-Core-Update-{VERSION}.zip"
 FILES = (
@@ -19,9 +19,14 @@ FILES = (
     (ROOT / "public" / "index.html", "payload/public/index.html", "public/index.html"),
     (ROOT / "CONTEXT.md", "payload/CONTEXT.md", "CONTEXT.md"),
 )
-TITLE = "Akun Super Admin dan submodul rapi di Kelola pengguna"
+TITLE = "Dashboard awal lengkap, header lipat, dan dukungan modul terpisah"
 DESCRIPTION = (
-    "Baru di 1.0.22: akun berjabatan 'Super Admin' (ditetapkan master) berkewenangan seperti master di modul yang "
+    "Baru di 1.0.23: dashboard langsung lebar penuh dan lengkap saat pertama dibuka; tombol header dilipat ke Menu saat "
+    "jendela mengecil; inti mendukung modul yang dipisah dari app.mjs (bila modulnya belum dipasang, kode lama tetap "
+    "dipakai) dan perhitungan gaji serta rekap retur lebih cepat. Pasang Retur 1.7.2 lebih dahulu, lalu setelah paket ini "
+    "pasang modul Rekap kegiatan gudang 1.6.1 dan Gaji gudang 1.2.0. Migrasi database: tidak ada, hanya indeks dan tabel "
+    "baru bila belum ada. "
+    "Termasuk isi 1.0.22: akun berjabatan 'Super Admin' (ditetapkan master) berkewenangan seperti master di modul yang "
     "dimilikinya dan dapat mengatur akun lain sebatas modul tersebut; pengaturan sistem (pemasang modul, cadangan/"
     "pemulihan database, restart, identitas aplikasi) tetap khusus master. Submodul semua modul (termasuk modul di "
     "modules/<id>/ seperti Finito Operational) dikelompokkan di bawah induknya; modul dapat mendaftarkan 'submodules' "
