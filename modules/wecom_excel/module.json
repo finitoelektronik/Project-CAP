@@ -1,7 +1,8 @@
 {
   "id": "wecom_excel",
   "title": "WeCom WeDrive Excel",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "permission": "wecom_excel",
-  "legacy_api": ["/api/wecom-excel"]
+  "legacy_api": ["/api/wecom-excel"],
+  "frontend": { "scripts": ["lang-zh.js"] }
 }
