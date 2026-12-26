@@ -8,7 +8,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "1.0.23"
+VERSION = "1.0.24"
 PACKAGE_DIR = ROOT / "release" / f"package-cap-core-{VERSION}"
 OUTPUT = ROOT / "release" / f"CAP-Core-Update-{VERSION}.zip"
 FILES = (
@@ -19,9 +19,13 @@ FILES = (
     (ROOT / "public" / "index.html", "payload/public/index.html", "public/index.html"),
     (ROOT / "CONTEXT.md", "payload/CONTEXT.md", "CONTEXT.md"),
 )
-TITLE = "Dashboard awal lengkap, header lipat, dan dukungan modul terpisah"
+TITLE = "Pulihkan tampilan inti terbaru dan mulai aman saat database terkunci"
 DESCRIPTION = (
-    "Baru di 1.0.23: dashboard langsung lebar penuh dan lengkap saat pertama dibuka; tombol header dilipat ke Menu saat "
+    "PASANG PALING AKHIR. Jangan memasang Retur 1.7.2 atau yang lebih lama sesudahnya, karena paket itu membawa app.mjs dan "
+    "public/app.js lama yang menimpa inti. Baru di 1.0.24: mengembalikan berkas inti yang tertimpa Retur 1.7.2 (submenu Gudang "
+    "tampil lagi); server menunggu bila database sedang dikunci saat mulai, dan dapat mulai dengan database kosong; galat "
+    "yang mematikan server dicatat di startup-error.log. Cocok dengan Retur 1.7.2 yang terpasang. "
+    "Termasuk isi 1.0.23: dashboard langsung lebar penuh dan lengkap saat pertama dibuka; tombol header dilipat ke Menu saat "
     "jendela mengecil; inti mendukung modul yang dipisah dari app.mjs (bila modulnya belum dipasang, kode lama tetap "
     "dipakai) dan perhitungan gaji serta rekap retur lebih cepat. Pasang Retur 1.7.2 lebih dahulu, lalu setelah paket ini "
     "pasang modul Rekap kegiatan gudang 1.6.1 dan Gaji gudang 1.2.0. Migrasi database: tidak ada, hanya indeks dan tabel "

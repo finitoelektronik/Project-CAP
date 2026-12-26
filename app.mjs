@@ -1,7 +1,7 @@
 // CAP Analytics local server — watched by start-dev.ps1; data persists in SQLite across restarts.
 import { createServer } from 'node:http';
 import { readFile, writeFile } from 'node:fs/promises';
-import { existsSync, mkdirSync, unlinkSync, writeFileSync, readFileSync, copyFileSync, rmSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, unlinkSync, writeFileSync, readFileSync, copyFileSync, rmSync, readdirSync, statSync, appendFileSync, renameSync } from 'node:fs';
 import { join, extname, normalize, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { networkInterfaces } from 'node:os';
@@ -12,6 +12,16 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { createModuleRuntime, moduleAccessCatalog, loadModules, moduleHeadTags, serveModuleAsset, handleModuleRequest, moduleRuntimeStatus } from './modules/_core/module-loader.mjs';
 
 const PORT = Number(process.env.PORT || 3000), ROOT = process.cwd(), PUBLIC = join(ROOT, 'public'), DATA = join(ROOT, 'data'), ERP_URL = process.env.ERP_URL || 'http://192.168.1.2/';
+// Galat yang mematikan server dicatat di startup-error.log, karena keluaran `node --watch` tidak tersimpan.
+// Hanya mencatat: uncaughtExceptionMonitor tidak mengubah cara Node menangani galatnya.
+const STARTUP_ERROR_LOG = join(ROOT, 'startup-error.log');
+function logStartupError(message) {
+  try {
+    if (existsSync(STARTUP_ERROR_LOG) && statSync(STARTUP_ERROR_LOG).size > 1024 * 1024) renameSync(STARTUP_ERROR_LOG, `${STARTUP_ERROR_LOG}.1`);
+    appendFileSync(STARTUP_ERROR_LOG, `[${new Date().toLocaleString('sv-SE')}] PID ${process.pid} port ${PORT}: ${message}\r\n`);
+  } catch {}
+}
+process.on('uncaughtExceptionMonitor', error => logStartupError(`Server berhenti. ${error?.stack || error}`));
 let serverRestartScheduled = false;
 function scheduleServerRestart() {
   if (serverRestartScheduled) return true;
@@ -99,8 +109,28 @@ const db = new Proxy(coreDatabase, {
     return typeof value === 'function' ? value.bind(active) : value;
   },
 });
+// Proses lain dapat menahan app.db lebih dari 5 detik, misalnya saat menyalinnya dengan VACUUM INTO. Tanpa menunggu,
+// tulisan pertama di bawah gagal, server mati, dan `node --watch` tidak mencoba lagi sampai app.mjs berubah.
+function waitForDatabase() {
+  const started = Date.now(); let logged = 0;
+  for (;;) {
+    try {
+      coreDatabase.exec('BEGIN EXCLUSIVE; ROLLBACK');
+      if (logged) logStartupError(`Database bebas setelah ${Math.round((Date.now() - started) / 1000)} detik; server dilanjutkan.`);
+      return;
+    } catch (error) {
+      if ((error.errcode & 0xff) !== 5) throw error; // 5 = SQLITE_BUSY
+      if (Date.now() - logged >= 60000) { logged = Date.now(); logStartupError('Database sedang dikunci proses lain; server menunggu sampai bebas.'); }
+    }
+  }
+}
 db.exec('PRAGMA busy_timeout = 5000');
+waitForDatabase();
+// Selama persiapan awal, tunggu lebih lama bila kunci datang lagi. Dikembalikan ke 5 detik setelah modul dimuat.
+db.exec('PRAGMA busy_timeout = 60000');
 db.transaction = task => (...args) => { db.exec('BEGIN IMMEDIATE'); try { const result = task(...args); db.exec('COMMIT'); return result; } catch (error) { try { db.exec('ROLLBACK'); } catch {} throw error; } };
+// Pengaturan inti (kunci-nilai), juga dibaca modul Accounting Lite 2 saat dimuat.
+db.exec('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT');
 db.exec(`CREATE TABLE IF NOT EXISTS uploads (id INTEGER PRIMARY KEY, file_name TEXT NOT NULL, uploaded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, row_count INTEGER NOT NULL, file_data BLOB NOT NULL) STRICT;
 CREATE TABLE IF NOT EXISTS order_lines (id INTEGER PRIMARY KEY, upload_id INTEGER NOT NULL REFERENCES uploads(id), source TEXT NOT NULL, order_id TEXT NOT NULL, status TEXT, substatus TEXT, cancel_reason TEXT, tracking TEXT, delivered TEXT, sku TEXT, product_name TEXT, quantity REAL NOT NULL DEFAULT 0, returned_qty REAL NOT NULL DEFAULT 0, refund_amount REAL NOT NULL DEFAULT 0, province TEXT, city TEXT) STRICT;
 CREATE INDEX IF NOT EXISTS idx_order_lines_upload ON order_lines(upload_id);
@@ -182,13 +212,14 @@ db.exec(`CREATE TABLE IF NOT EXISTS payroll_attendance_logs (
   UNIQUE(upload_id,employee_id,attendance_date)
 ) STRICT;
 CREATE INDEX IF NOT EXISTS idx_payroll_attendance_logs_employee_date ON payroll_attendance_logs(employee_id,attendance_date);`);
+// Dibuat sebelum blok di bawah karena salah satu indeksnya memakai tabel ini; tanpa ini database baru gagal dimulai.
+db.exec("CREATE TABLE IF NOT EXISTS payroll_attendance_issues (id INTEGER PRIMARY KEY, upload_id INTEGER NOT NULL REFERENCES payroll_uploads(id), employee_id TEXT NOT NULL, attendance_date TEXT NOT NULL, detected_clock TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'warning' CHECK(status IN ('warning','forgot_clock','dismissed')), admin_clock_in TEXT, notes TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, resolved_at TEXT, UNIQUE(upload_id,employee_id,attendance_date)) STRICT; CREATE INDEX IF NOT EXISTS idx_payroll_attendance_issues_upload ON payroll_attendance_issues(upload_id,status);");
 db.exec(`CREATE TABLE IF NOT EXISTS payroll_employee_groups (
   employee_id TEXT PRIMARY KEY, employee_name TEXT NOT NULL, department TEXT,
   payment_model TEXT NOT NULL DEFAULT 'unclassified' CHECK(payment_model IN ('cash','transfer','keluar','unclassified')),
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) STRICT;
 CREATE INDEX IF NOT EXISTS idx_payroll_employee_groups_payment ON payroll_employee_groups(payment_model);`);
-db.exec("CREATE TABLE IF NOT EXISTS payroll_attendance_issues (id INTEGER PRIMARY KEY, upload_id INTEGER NOT NULL REFERENCES payroll_uploads(id), employee_id TEXT NOT NULL, attendance_date TEXT NOT NULL, detected_clock TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'warning' CHECK(status IN ('warning','forgot_clock','dismissed')), admin_clock_in TEXT, notes TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, resolved_at TEXT, UNIQUE(upload_id,employee_id,attendance_date)) STRICT; CREATE INDEX IF NOT EXISTS idx_payroll_attendance_issues_upload ON payroll_attendance_issues(upload_id,status);");
 db.exec(`CREATE TABLE IF NOT EXISTS payroll_attendance_notes (
   employee_id TEXT NOT NULL, attendance_date TEXT NOT NULL,
   clock_in_note TEXT NOT NULL DEFAULT '', clock_out_note TEXT NOT NULL DEFAULT '',
@@ -3438,6 +3469,7 @@ ensureAccountingReportMappings();
 // Modul yang gagal dimuat dilewati tanpa menghentikan inti maupun modul lain.
 const moduleRuntime=createModuleRuntime();
 await loadModules(moduleRuntime,{root:ROOT,context:{db,ROOT,DATA,json,readJson,readBuffer,canAccess,isModuleEnabled,runPython,ocrStatus}});
+db.exec('PRAGMA busy_timeout = 5000');
 // WhatsApp: fungsi kirim teks/gambar bebas (kanal 'inbox', tercatat di whatsapp_message_log) dipakai Kotak Masuk
 // dan layanan whatsapp.kirim_balasan. Diserahkan sekali ke modul WhatsApp agar dapat mengirim di luar permintaan HTTP.
 // payload: pesan interaktif (tombol/daftar) yang sudah divalidasi modul WhatsApp; dikirim apa adanya.
