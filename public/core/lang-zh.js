@@ -55,6 +55,15 @@ window.CapLanguage?.add({
   'Ekspor menghasilkan ZIP khusus CAP yang dapat diunggah kembali di sini. Pemulihan otomatis membuat snapshot database server terlebih dahulu.': '导出会生成 CAP 专用 ZIP，可在此重新上传。恢复前会自动创建服务器数据库快照。',
   'Mulai ulang server CAP sekarang? Proses yang sedang berlangsung akan terputus sebentar.': '现在重启 CAP 服务器吗？正在进行的操作会短暂中断。', 'Server sedang dimulai ulang.': '服务器正在重启。',
 
+  // Pasang modul: penyimpanan snapshot
+  'PENYIMPANAN SNAPSHOT': '快照存储', 'Salinan database sebelum pemasangan': '安装前的数据库副本', 'Folder arsip di drive lain': '其他驱动器上的归档文件夹', 'Jumlah snapshot lengkap di komputer ini': '本机保留的完整快照数量',
+  'Snapshot yang lebih lama dipindahkan ke folder arsip sesudah pemasangan berhasil. Bila folder kosong atau tidak terhubung, tidak ada yang dipindahkan atau dihapus.': '安装成功后，较旧的快照会移到归档文件夹。如果未设置文件夹或驱动器未连接，则不会移动或删除任何内容。',
+  'Simpan pengaturan': '保存存储设置', 'Pengaturan snapshot disimpan.': '快照设置已保存。', 'Pengaturan belum tersimpan.': '设置尚未保存。', 'Sisa ruang disk': '剩余磁盘空间', 'Database': '数据库', 'Snapshot lengkap': '完整快照',
+  'Folder arsip belum diatur; snapshot lama terus bertambah di komputer ini.': '尚未设置归档文件夹；旧快照会在本机持续增加。', 'Folder arsip tidak terhubung.': '归档文件夹未连接。', 'Folder arsip siap.': '归档文件夹已就绪。', 'Arsip terakhir': '最近归档', 'dipindahkan': '个已移动',
+  'Kode dan database': '代码和数据库', 'Hanya kode; database ada di arsip': '仅代码；数据库在归档中', 'KELENGKAPAN MODUL': '模块完整性', 'Verifikasi berkas terpasang': '验证已安装文件', 'Pemeriksaan hanya membaca kecocokan file dengan manifest paket.': '仅检查文件是否与安装包清单一致。',
+  'Paket terpasang. CAP sedang dimulai ulang. Tunggu sampai sehat sebelum memasang paket berikutnya.': '安装包已安装，CAP 正在重启。请等待恢复正常后再安装下一个包。',
+  'Pemasangan atau mulai ulang sebelumnya masih berjalan. Tunggu sampai CAP sehat kembali, lalu coba lagi.': '上一次安装或重启仍在进行。请等待 CAP 恢复正常后重试。',
+
   // Password masuk modul
   'MODUL TERKUNCI': '模块已锁定', 'Masukkan password modul untuk melanjutkan.': '请输入模块密码以继续。', 'Password modul': '模块密码', 'Kembali ke Dashboard': '返回仪表板', 'Buka modul': '打开模块',
   'PASSWORD MODUL': '模块密码', 'Password masuk modul': '模块访问密码', 'Password baru': '新密码', 'Ulangi password baru': '确认新密码', 'Simpan password': '保存密码', 'Password aktif': '密码已启用',

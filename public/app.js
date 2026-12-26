@@ -955,6 +955,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.addEventListener('click',event=>{
     if(!event.target.closest('#moduleInstallerButton,#globalModuleInstallerButton'))return;
     setTimeout(async()=>{
+      const $=selector=>document.querySelector(selector),esc=value=>String(value??'').replace(/[&<>'"]/g,char=>`&#${char.charCodeAt(0)};`);
       const dialog=$('#moduleInstallerDialog'),history=dialog?.querySelector('#moduleInstallationRows')?.closest('section');
       if(!dialog||!history)return;
       let rows=$('#moduleIntegrityRows');

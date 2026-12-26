@@ -44,7 +44,7 @@ Contoh `cap-module.json`:
 - Setiap berkas payload dan migrasi wajib memiliki checksum SHA-256.
 - Target yang diizinkan: `app.mjs`, `public/`, `scripts/`, `modules/`, dan `CONTEXT.md`.
 - Migrasi otomatis boleh menambah atau mengubah struktur serta memindahkan data secara aman. Operasi penghapusan data atau struktur ditolak.
-- Installer membuat snapshot kode dan database sebelum memasang paket. Kegagalan pemeriksaan kesehatan setelah restart akan memulihkan snapshot tersebut.
+- Installer membuat snapshot kode dan database sebelum memasang paket. Setelah restart, kesehatan diperiksa sampai 90 detik. Bila gagal, hanya kode yang dikembalikan; database dikembalikan hanya bila paket membawa migrasi, dan database lama tetap disimpan. Paket berikutnya ditolak sampai server sehat.
 
 ## Perintah untuk chat pembuat modul
 

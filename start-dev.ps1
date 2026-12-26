@@ -8,10 +8,10 @@ if ($nodeCommand) {
 } else {
   $bundledNode = Join-Path $env:USERPROFILE '.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin\node.exe'
   $systemNode = 'C:\Program Files\nodejs\node.exe'
-  if (Test-Path -LiteralPath $bundledNode) {
-    $nodePath = $bundledNode
-  } elseif (Test-Path -LiteralPath $systemNode) {
+  if (Test-Path -LiteralPath $systemNode) {
     $nodePath = $systemNode
+  } elseif (Test-Path -LiteralPath $bundledNode) {
+    $nodePath = $bundledNode
   } else {
     throw 'Node.js tidak ditemukan. Instal Node.js LTS atau buka aplikasi ini melalui Codex.'
   }
